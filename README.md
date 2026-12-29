@@ -1,20 +1,47 @@
 # Word Battler
 
-An autobattler built on Word Survivors' letter design, inspired by Backpack Battles and Super Auto Pets.
-Open `index.html` in a browser. Everything is in that file, plus `words.js` (the Scrabble word list from Word Survivors).
+An autobattler built on Word Survivors' letters, inspired by Backpack Battles, the Bazaar and Super Auto Pets.
+Open `index.html` in a browser. Everything is in that file, plus `words.js` (the Scrabble word list).
+The research and reasons behind the design are in `DESIGN_RESEARCH.md`.
 
-## Rules
-- **Board:** a 9 x 7 grid. Every run of 2+ letters across or down must be a Scrabble word. Only letters in at least one real word fight.
-- **Words are weapons:** the first letter picks the weapon (`WEAPONS`), each word fires on its own cooldown, and the other letters add boosts (`BOOSTS`, default +6% damage). Length bonus `(1 + L^2/10) / 1.9` (3 letters = x1).
-- **Battle:** each letter has its own HP (30 base). A word stops firing when its first letter dies. Fatigue starts at 30 s; at 60 s the side with more health left wins.
-- **Pieces:** Tetris-like shapes (`PIECES`, `SH`). Every square must sit on a letter, and no two pieces overlap. They tint the tiles. Two copies of the same piece at the same level merge into the next level (max 3 stars, values x1 / x1.8 / x2.6). Tiers open at rounds 1, 3 and 6.
-- **Run:** 10 gold per round, unspent gold carries over (cap 30). Letters cost 2 gold (3 for F H V W Y K J X Q Z), reroll costs 1, letters sell for 1 and pieces for half their cost. You win with 10 trophies and lose at 0 of 5 lives. The shop gets more letter slots at rounds 4 and 7 and a third piece slot at round 5. Every roll has at least 2 vowels. Locked shop items stay for the next round.
-- **Opponents:** AI ghosts (`genOpponent`), seeded per run and round. Target letters `5 + 2.4*(round-1)` (cap 34; the grid fits about 24 in practice). Pieces `1 + 0.75*(round-2)` from round 2, with upgraded pieces from round 4. No online play yet.
-- **Save:** the run is stored in localStorage (`wb.run`) and saved again after each fight, so closing the tab can't undo a loss. Stats are in `wb.stats`, settings in `wb.settings`.
+## Rules (version 2)
+- **Board:** the grid starts at 7 x 5 and grows to 11 x 8 when you buy "Bigger grid" (4 gold, then +2 each time). Every run of 2+ letters across or down must be a Scrabble word. Letters outside real words do nothing.
+- **Words are items:** the first letter picks the word's school and action (`LETTERS`). Each word fires on its own cooldown, and power scales with length: `(1 + L^2/10) / 1.9`.
+  - Strike (T S B K X): hits.
+  - Flame (R F H Z): Burn.
+  - Venom (G P V Q): Poison.
+  - Ward (D M W): Shield.
+  - Bloom (L C Y J): Heal and Regen.
+  - Spark (A E I O U N): helps other words. It charges, hastes or echoes linked words, and freezes or slows enemy words.
+- **Inside letters:** a letter inside a word adds a small boost from its school (`SCHOOLS[].inner`).
+- **Links:** words that cross are linked (`SCHOOLS[].pass`).
+  - Strike gets +15% power per link.
+  - Ward and Bloom words give Shield or Heal whenever a linked word fires.
+  - Flame and Venom words add Burn or Poison to linked words' fires.
+  - Spark words make linked words fire 6% faster.
+- **Health:** one bar per side, the same for both, set by round (`hpFor`: 90 at round 1, about 910 at round 12).
+  - Shield blocks hits and halves Burn.
+  - Burn ticks every 0.5 s for 30% of its stack and fades 10% per tick.
+  - Poison ticks every 1 s for its full stack, ignores Shield and doesn't fade.
+  - Healing cleanses 10% of its amount from Burn and Poison.
+  - Thorns hurt the attacker on each hit.
+  - The Ink storm starts at 30 s and grows. At 60 s, the side with the most health left wins.
+- **Pieces (`PIECES`):** Tetris shapes that sit on letters.
+  - Tiers 1-3 come in by round (`TIER_ODDS`).
+  - Writer-only pieces appear only for that Writer.
+  - Two of the same piece at the same stars merge (max 3 stars).
+  - Recipe pairs (`RECIPES`) left touching combine at the start of the next round. The result keeps the position of the ingredient with the same shape.
+- **Gems (`GEMS`):** a single-letter socket. One gem slot opens in the shop from round 2, and each new word of 7+ letters earns a free gem.
+- **Writers (`WRITERS`):** you pick 1 of 3 at the start of a run. AI ghosts also have a Writer.
+- **Rules (`RULES`):** at rounds 5 and 9 you pick 1 of 3, with one free reroll. AI ghosts get Rules at the same rounds.
+- **Economy:** 10 gold a round plus 1 interest per 10 saved (cap 3, or 6 with Banker). Gold caps at 40. Rerolls cost 1 for the first 4 each round, then 2. Items are on sale 10% of the time. Letters cost 2 (3 for F H V W Y K J X Q Z).
+- **Run:** 10 trophies wins. You have 5 lives, and from round 9 a loss costs 2.
+- **Opponents (`genOpponent`):** seeded AI ghosts that favor 2 schools, grow their grid by round, and get pieces, gems, a Writer and Rules.
+- **Save:** localStorage `wb2.run`, saved after every fight.
 
 ## Testing
-- `index.html?test` runs AI-vs-AI fights at rounds 1-12 plus scripted shop checks (buy, drag, merge, sell, lock, move, fight, save), and prints the results top-left. Run it with headless Edge `--dump-dom`.
-- `index.html?demo=shop` and `?demo=battle` set up a board for screenshots. They go in `previews/`.
+- `index.html?test` runs AI-vs-AI fights at rounds 1-12 (fight length, Ink storm finishes, damage by type) and 20 scripted shop checks. Run it with headless Edge `--dump-dom`.
+- `?demo=shop`, `?demo=rule`, `?demo=battle` and `?demo=result` set up screens for screenshots. They go in `previews/`.
 
-## Not built yet
-Online ghosts (real players' boards), sound settings beyond mute, art pass, balance pass from playtests.
+## Known gaps
+No real-player ghosts yet. Balance is a first pass from AI-vs-AI fights only, and it needs playtests.

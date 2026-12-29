@@ -9,100 +9,160 @@ canvas{display:block}
 <script>
 'use strict';
 // =====================================================================
-// Word Battler: build a crossword, it auto-battles another crossword.
-// Each valid word is one weapon. Its first letter picks the weapon, the
-// other letters boost it. Pieces (Tetris-like) sit on letters and buff them.
-// Debug: ?test runs AI fights and prints results. ?demo=shop / ?demo=battle
+// Word Battler. Build a crossword; it auto-battles another crossword.
+// Each real word is an "item" with a cooldown. Its first letter picks its
+// school and action. Words that cross are linked and trigger each other.
+// One health bar per side. Design notes: DESIGN_RESEARCH.md
+// Debug: ?test runs AI fights + scripted UI checks. ?demo=shop|battle|rule
 // =====================================================================
 
 // ---------- constants ----------
-const LW=1400, LH=820, ROWS=7, COLS=9, BASE_HP=30, MAXT=60, FATIGUE=30;
-const WIN_TROPHIES=10, START_LIVES=5, INCOME=10, GOLD_CAP=30, BENCH=8, REROLL=1;
-const LV=[0,1,1.8,2.6];
-const VOWELS='AEIOU';
+const LW=1400, LH=820, MAXR=8, MAXC=11, MAXT=60, STORM=30;
+const WIN_TROPHIES=10, START_LIVES=5, INCOME=10, GOLD_CAP=40, BENCH=8, START_W=7, START_H=5;
+const LV=[0,1,1.8,2.6], VOWELS='AEIOU';
+const hpFor=r=>Math.round(90+25*(r-1)+4.5*(r-1)*(r-1));
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const r1=v=>Math.round(v*10)/10, pct=v=>Math.round(v*100)+'%';
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 const HAS_WORDS=typeof WORDS!=='undefined';
 const isWord=s=>HAS_WORDS&&WORDS.has(s.toLowerCase());
 
-const WEAPONS={
-A:{n:'Arc',cd:3.0,dmg:7,k:'splash',d:'Hits a letter and its neighbors.'},
-B:{n:'Bomb',cd:4.5,dmg:13,k:'splash',d:'Big blast on a letter and its neighbors.'},
-C:{n:'Comet',cd:3.2,dmg:10,k:'shot',slow:.3,d:'Heavy shot. Delays the word it hits.'},
-D:{n:'Disc',cd:3.2,dmg:6,k:'twice',d:'Hits one letter twice.'},
-E:{n:'Echo',cd:3.6,dmg:4,k:'multi',shots:3,d:'3 pulses at random letters.'},
-F:{n:'Flame',cd:1.5,dmg:4,k:'splash',d:'Fast small blasts.'},
-G:{n:'Gas',cd:4.0,dmg:3,k:'dot',dur:4,d:'Poisons a letter and its neighbors.'},
-H:{n:'Hammer',cd:5.0,dmg:20,k:'shot',d:'Slow, huge hit.'},
-I:{n:'Ice',cd:2.6,dmg:6,k:'shot',slow:.5,d:'Icicle. Delays the word it hits.'},
-J:{n:'Javelin',cd:5.0,dmg:9,k:'row',d:'Pierces a whole row.'},
-K:{n:'Kunai',cd:2.6,dmg:4,k:'multi',shots:3,d:'Throws 3 knives.'},
-L:{n:'Laser',cd:5.0,dmg:9,k:'col',d:'Burns a whole column.'},
-M:{n:'Missile',cd:3.0,dmg:10,k:'weak',d:'Hunts the weakest letter.'},
-N:{n:'Nova',cd:5.0,dmg:3,k:'all',d:'Hits every enemy letter.'},
-O:{n:'Orbit',cd:3.0,dmg:9,k:'heal',d:'Heals your weakest letter.'},
-P:{n:'Plasma',cd:3.6,dmg:9,k:'pierce',d:'Goes through 2 letters.'},
-Q:{n:'Quills',cd:4.2,dmg:4,k:'multi',shots:6,d:'Fires 6 spikes.'},
-R:{n:'Ricochet',cd:3.0,dmg:6,k:'chain',chain:3,d:'Bounces between 3 letters.'},
-S:{n:'Shotgun',cd:2.8,dmg:3,k:'scatter',shots:5,d:'5 pellets around one letter.'},
-T:{n:'Toxic',cd:4.0,dmg:4,k:'dot',dur:3,d:'Toxic splash that keeps hurting.'},
-U:{n:'UFO',cd:2.2,dmg:6,k:'shot',d:'Quick zaps.'},
-V:{n:'Vortex',cd:5.0,dmg:5,k:'slowall',d:'Delays every enemy word.'},
-W:{n:'Wave',cd:4.5,dmg:3,k:'all',push:.3,d:'Hits every letter and delays their words.'},
-X:{n:'Cross',cd:3.8,dmg:7,k:'cross',d:'Hits a letter and its 4 diagonals.'},
-Y:{n:'Yo-yo',cd:3.0,dmg:7,k:'twice',d:'Hits one letter twice.'},
-Z:{n:'Zap',cd:3.2,dmg:6,k:'chain',chain:4,d:'Lightning jumps between 4 letters.'},
+const SCHOOLS={
+strike:{n:'Strike',col:'#e8604a',d:'Damage',inner:'+8% power',pass:'+15% power for each word crossing it'},
+flame:{n:'Flame',col:'#f0902a',d:'Burn',inner:'+0.6 Burn when its word fires',pass:'words crossing it also apply Burn'},
+venom:{n:'Venom',col:'#74c84e',d:'Poison',inner:'+0.3 Poison when its word fires',pass:'words crossing it also apply Poison'},
+ward:{n:'Ward',col:'#5b93e6',d:'Shield',inner:'+2 Shield when its word fires',pass:'when a crossing word fires, gain Shield'},
+bloom:{n:'Bloom',col:'#ea70b0',d:'Heal',inner:'+2 Heal when its word fires',pass:'when a crossing word fires, heal'},
+spark:{n:'Spark',col:'#e8cc44',d:'Support',inner:'its word fires 4% faster',pass:'words crossing it fire 6% faster'},
 };
-const BOOSTS={
-D:{dmg:.15,t:'+15% damage'}, I:{cd:.07,t:'fires 7% faster'}, E:{hp:10,t:'+10 HP to the word\'s letters'},
-O:{regen:.6,t:'word\'s letters heal 0.6 HP/s'}, C:{slow:.25,t:'hits delay the struck word'}, M:{shots:1,t:'+1 shot'},
-Z:{chain:1,t:'+1 bounce'}, U:{shield:6,t:'word\'s letters get 6 shield'},
+const LETTERS={
+T:{s:'strike',n:'Thrust',cd:3,fx:[['dmg',8]],d:'Hit for 8.'},
+S:{s:'strike',n:'Slash',cd:2,fx:[['dmg',5]],d:'Quick hit for 5.'},
+B:{s:'strike',n:'Bash',cd:4,fx:[['dmg',12],['slow',1]],d:'Hit for 12 and slow an enemy word for 1s.'},
+K:{s:'strike',n:'Knives',cd:3,fx:[['hits',3,3]],d:'3 hits of 3.'},
+X:{s:'strike',n:'Execute',cd:5,fx:[['exec',17]],d:'Hit for 17. +50% if the enemy is under half health.'},
+R:{s:'flame',n:'Ember',cd:3,fx:[['burn',3]],d:'Apply 3 Burn.'},
+F:{s:'flame',n:'Fireball',cd:4,fx:[['dmg',5],['burn',4]],d:'Hit for 5 and apply 4 Burn.'},
+H:{s:'flame',n:'Hellfire',cd:5,fx:[['burn',8]],d:'Apply 8 Burn.'},
+Z:{s:'flame',n:'Blaze',cd:4,fx:[['burn',5],['chargeSchool',1,'flame']],d:'Apply 5 Burn. Your other Flame words charge 1s.'},
+G:{s:'venom',n:'Gas',cd:4,fx:[['poison',2]],d:'Apply 2 Poison.'},
+P:{s:'venom',n:'Prick',cd:3,fx:[['dmg',3],['poison',1]],d:'Hit for 3 and apply 1 Poison.'},
+V:{s:'venom',n:'Viper',cd:5,fx:[['poison',4]],d:'Apply 4 Poison.'},
+Q:{s:'venom',n:'Quills',cd:4,fx:[['hits',3,2],['poison',1.5]],d:'3 hits of 2, then apply 1.5 Poison.'},
+D:{s:'ward',n:'Defend',cd:3,fx:[['shield',8]],d:'Gain 8 Shield.'},
+M:{s:'ward',n:'Mirror',cd:5,fx:[['shield',10],['thorns',1]],d:'Gain 10 Shield and 1 Thorns.'},
+W:{s:'ward',n:'Wall',cd:5,fx:[['shield',18]],d:'Gain 18 Shield.'},
+L:{s:'bloom',n:'Leaf',cd:3,fx:[['heal',6]],d:'Heal 6.'},
+C:{s:'bloom',n:'Cure',cd:4,fx:[['heal',6],['cleanse',3]],d:'Heal 6 and remove 3 Burn and 3 Poison.'},
+Y:{s:'bloom',n:'Yew',cd:5,fx:[['regen',1]],d:'Gain 1 Regen (heal 1 every second).'},
+J:{s:'bloom',n:'Joy',cd:5,fx:[['joy',12]],d:'Heal 12. At full health, gain 12 Shield instead.'},
+A:{s:'spark',n:'Amp',cd:3,fx:[['chargeLinks',1]],d:'Words crossing it charge 1s.'},
+E:{s:'spark',n:'Echo',cd:5,fx:[['echo',1]],d:'A word crossing it fires right away.'},
+I:{s:'spark',n:'Ice',cd:4,fx:[['freeze',1]],d:'Freeze an enemy word for 1s.'},
+O:{s:'spark',n:'Orb',cd:4,fx:[['hasteLinks',2]],d:'Words crossing it charge twice as fast for 2s.'},
+U:{s:'spark',n:'Upset',cd:4,fx:[['slow2',2]],d:'Slow 2 enemy words for 2s.'},
+N:{s:'spark',n:'Nudge',cd:5,fx:[['chargeAll',.6]],d:'All your other words charge 0.6s.'},
 };
-const DEF_BOOST={dmg:.06,t:'+6% damage'};
-
 const SH={I1:[[0,0]],I2:[[0,0],[0,1]],I3:[[0,0],[0,1],[0,2]],I4:[[0,0],[0,1],[0,2],[0,3]],
 V3:[[0,0],[1,0],[1,1]],L4:[[0,0],[1,0],[2,0],[2,1]],T4:[[0,0],[0,1],[0,2],[1,1]],
 L5:[[0,0],[1,0],[2,0],[2,1],[2,2]],X5:[[0,1],[1,0],[1,1],[1,2],[2,1]]};
+const P_=(id,name,tier,cost,color,shape,fx,d,extra={})=>Object.assign({id,name,tier,cost,color,shape,fx,d},extra);
 const PIECES=[
-{id:'haste',name:'Haste',tier:1,cost:3,color:'#2f7fd1',shape:'I3',d:v=>`Words through these letters fire ${Math.round(10*v)}% faster per tile.`},
-{id:'mend',name:'Mend',tier:1,cost:3,color:'#cf4a86',shape:'I2',d:v=>`These letters heal ${(1.5*v).toFixed(1)} HP per second.`},
-{id:'shield',name:'Shield',tier:1,cost:2,color:'#6f7f92',shape:'I1',d:v=>`This letter starts each fight with ${Math.round(20*v)} shield.`},
-{id:'power',name:'Power',tier:1,cost:4,color:'#8e4fc9',shape:'L4',d:v=>`+${Math.round(25*v)}% damage per tile for words through these letters.`},
-{id:'armor',name:'Armor',tier:2,cost:4,color:'#2f9a52',shape:'V3',d:v=>`+${Math.round(60*v)}% max HP on these letters.`},
-{id:'thorns',name:'Thorns',tier:2,cost:4,color:'#b83434',shape:'I4',d:v=>`When hit, these letters strike back for ${Math.round(4*v)}.`},
-{id:'frost',name:'Frost',tier:2,cost:4,color:'#2aa198',shape:'I2',d:v=>`Hits delay the struck word by ${(.3*v).toFixed(2)}s per tile.`},
-{id:'spark',name:'Spark',tier:2,cost:5,color:'#d9781f',shape:'T4',d:v=>`Hits splash half damage to ${v.toFixed(1)} more letters per tile.`},
-{id:'leech',name:'Leech',tier:3,cost:5,color:'#9c2a55',shape:'V3',d:v=>`Words heal their weakest letter for ${Math.round(15*v)}% of damage, per tile.`},
-{id:'focus',name:'Focus',tier:3,cost:6,color:'#b8921c',shape:'L5',d:v=>`${Math.round(10*v)}% crit chance per tile. Crits hit x2.`},
-{id:'twin',name:'Twin',tier:3,cost:6,color:'#5b5fd6',shape:'X5',d:v=>`${Math.round(15*v)}% chance per tile to fire twice.`},
+P_('haste','Haste',1,3,'#2f7fd1','I3',{spd:.08},v=>`Words here fire ${pct(.08*v)} faster per tile.`),
+P_('power','Power',1,4,'#8e4fc9','L4',{amt:.15},v=>`+${pct(.15*v)} power per tile for words here.`),
+P_('mend','Mend',1,3,'#cf4a86','I2',{healF:1.5},v=>`Words here heal ${r1(1.5*v)} when they fire, per tile.`),
+P_('plate','Plate',1,2,'#6f7f92','I1',{shieldS:8},v=>`Start each fight with ${r1(8*v)} Shield.`),
+P_('kindling','Kindling',2,4,'#d9781f','V3',{burnF:1.5},v=>`Words here apply ${r1(1.5*v)} Burn when they fire, per tile.`),
+P_('thorns','Thorns',2,4,'#b83434','I4',{thornsS:1.5},v=>`Start fights with ${r1(1.5*v)} Thorns per tile. Enemy hits hurt the attacker.`),
+P_('toxin','Toxin',2,4,'#4f9a2f','I2',{poisF:.8},v=>`Words here apply ${r1(.8*v)} Poison when they fire, per tile.`),
+P_('battery','Battery',2,5,'#c9b52a','T4',{chargeX:.25},v=>`When a word here fires, words crossing it charge ${r1(.25*v)}s per tile.`),
+P_('twin','Twin',3,6,'#5b5fd6','X5',{twin:.12},v=>`${pct(.12*v)} chance per tile for words here to fire twice.`),
+P_('focus','Focus',3,6,'#b8921c','L5',{crit:.08},v=>`${pct(.08*v)} crit chance per tile. Crits double everything.`),
+P_('leech','Leech',3,5,'#9c2a55','V3',{leech:.15},v=>`Hits from words here heal you ${pct(.15*v)} of their damage, per tile.`),
+P_('frost','Frost',3,5,'#2aa198','I3',{slowF:.4},v=>`When a word here fires, slow an enemy word ${r1(.4*v)}s per tile.`),
+// recipe results
+P_('plague','Plague','R',9,'#8a7a24','V3',{burnF:1.5,poisF:.8,dotAmp:.1},v=>`Per tile: ${r1(1.5*v)} Burn and ${r1(.8*v)} Poison when words here fire, and +${pct(.1*v)} to them.`),
+P_('spikewall','Spikewall','R',7,'#8c3c3c','I4',{thornsS:2,shieldS:4},v=>`Per tile: start with ${r1(2*v)} Thorns and ${r1(4*v)} Shield.`),
+P_('bloodbloom','Bloodbloom','R',9,'#b03a6a','V3',{healF:2,leech:.2},v=>`Per tile: heal ${r1(2*v)} when words here fire, and hits heal ${pct(.2*v)} of damage.`),
+P_('dynamo','Dynamo','R',9,'#3f9fd6','T4',{spd:.08,chargeX:.35},v=>`Per tile: fire ${pct(.08*v)} faster, and crossing words charge ${r1(.35*v)}s.`),
+P_('fury','Fury','R',11,'#c46b1f','L5',{amt:.15,crit:.1},v=>`Per tile: +${pct(.15*v)} power and ${pct(.1*v)} crit chance.`),
+P_('glacier','Glacier','R',8,'#5fc2d0','I3',{slowF:.5,shieldS:5},v=>`Per tile: slow an enemy word ${r1(.5*v)}s on fire, start with ${r1(5*v)} Shield.`),
+// writer-only
+P_('epic','Epic',1,4,'#a05ad0','I4',{longAmt:.2},v=>`Words of 6+ letters here get +${pct(.2*v)} power per tile.`,{writer:'poet'}),
+P_('stanza','Stanza',2,4,'#7a5ad0','I3',{longSpd:.1},v=>`Words of 5+ letters here fire ${pct(.1*v)} faster per tile.`,{writer:'poet'}),
+P_('hub','Hub',1,5,'#3ab0a0','X5',{chargeX:.3},v=>`When a word here fires, words crossing it charge ${r1(.3*v)}s per tile.`,{writer:'editor'}),
+P_('link','Link',2,4,'#2a8f8f','I2',{linkAmp:.5},v=>`Crossing bonuses from words here +${pct(.5*v)} per tile.`,{writer:'editor'}),
+P_('brew','Brew',1,4,'#6f8f2a','I2',{burnF:.8,poisF:.5},v=>`Per tile: words here apply ${r1(.8*v)} Burn and ${r1(.5*v)} Poison.`,{writer:'alchemist'}),
+P_('catalyst','Catalyst',2,5,'#8f6f2a','V3',{dotAmp:.12},v=>`Burn and Poison from words here +${pct(.12*v)} per tile.`,{writer:'alchemist'}),
+P_('lotus','Lotus',1,4,'#e08ac0','L4',{healAmp:.12},v=>`Healing from words here +${pct(.12*v)} per tile.`,{writer:'monk'}),
+P_('calm','Calm',2,4,'#8ac0e0','I3',{shieldF:2},v=>`Words here gain ${r1(2*v)} Shield when they fire, per tile.`,{writer:'monk'}),
+P_('turbo','Turbo',1,4,'#e0c040','T4',{spd:.1},v=>`Words here fire ${pct(.1*v)} faster per tile.`,{writer:'speed'}),
+P_('ticker','Ticker',2,3,'#c0a030','I2',{startCharge:.5},v=>`Words here start each fight ${r1(.5*v)}s charged, per tile.`,{writer:'speed'}),
 ];
 const PIECE=Object.fromEntries(PIECES.map(p=>[p.id,p]));
+const RECIPES=[['kindling','toxin','plague'],['plate','thorns','spikewall'],['mend','leech','bloodbloom'],['haste','battery','dynamo'],['power','focus','fury'],['frost','plate','glacier']];
+const GEMS={
+ruby:{n:'Ruby',col:'#e0304a',fx:{burnF:2},d:'Its words apply 2 Burn when they fire.'},
+emerald:{n:'Emerald',col:'#30c060',fx:{healF:2},d:'Its words heal 2 when they fire.'},
+sapphire:{n:'Sapphire',col:'#3a6ae8',fx:{slowF:.5},d:'Its words slow an enemy word 0.5s when they fire.'},
+onyx:{n:'Onyx',col:'#8a8aa0',fx:{shieldF:3},d:'Its words gain 3 Shield when they fire.'},
+amethyst:{n:'Amethyst',col:'#a65ae0',fx:{poisF:1},d:'Its words apply 1 Poison when they fire.'},
+topaz:{n:'Topaz',col:'#f0b030',fx:{},d:'This letter counts as 2 letters for word length.'},
+};
+const GEM_IDS=Object.keys(GEMS), GEM_COST=3;
+const WRITERS={
+poet:{n:'Poet',col:'#a05ad0',d:'Long words. Words of 5+ letters count as 1 letter longer.'},
+editor:{n:'Editor',col:'#3ab0a0',d:'Crossings. Crossing bonuses +50%, and Strike gets +25% (not 15%) per crossing word.'},
+alchemist:{n:'Alchemist',col:'#8f9a2a',d:'Burn and Poison you apply are 25% stronger.'},
+monk:{n:'Monk',col:'#e08ac0',d:'Healing is 25% stronger. Start each fight with 10 Shield.'},
+speed:{n:'Speedwriter',col:'#e0c040',d:'All words start fights 1s charged. Spark words fire 20% faster.'},
+};
+const RULES=[
+{id:'epic',n:'Epic Verse',d:'Words of 6+ letters fire twice.'},
+{id:'overflow',n:'Overflow',d:'Healing past full health turns into Shield.'},
+{id:'harmony',n:'Vowel Harmony',d:'Each vowel inside a word adds +1 Shield and +1 Heal when that word fires.'},
+{id:'wildfire',n:'Wildfire',d:'Burn you apply never fades.'},
+{id:'shock',n:'Toxic Shock',d:'Your hits deal +50% to an enemy with 8+ Poison.'},
+{id:'iron',n:'Iron Skin',d:'Start fights with Shield equal to 25% of your max health.'},
+{id:'second',n:'Second Wind',d:'Once per fight, at 30% health, heal 30% of your max health.'},
+{id:'short',n:'Short and Sweet',d:'Words of 2-3 letters get +60% power.'},
+{id:'cross',n:'Crossroads',d:'Crossing bonuses are doubled.'},
+{id:'tempo',n:'Tempo',d:'All your words fire 15% faster.'},
+{id:'vamp',n:'Vampire',d:'Your hits heal you for 15% of their damage.'},
+{id:'thick',n:'Thick Skin',d:'+30% max health.'},
+{id:'rich',n:'Patron',d:'+6 gold now and +2 gold every round.'},
+{id:'bank',n:'Banker',d:'Interest cap +3, so you can earn up to +6 per round.'},
+];
+const RULE=Object.fromEntries(RULES.map(r=>[r.id,r]));
+const RULE_ROUNDS=[5,9];
 const COUNTS={E:12,A:9,I:9,O:8,N:6,R:6,T:6,L:4,S:4,U:4,D:4,G:3,B:2,C:2,M:2,P:2,F:2,H:2,V:2,W:2,Y:2,K:1,J:1,X:1,Q:1,Z:1};
 const POOL=Object.entries(COUNTS).map(([c,n])=>c.repeat(n)).join('');
 const letterCost=ch=>'FHVWYKJXQZ'.includes(ch)?3:2;
-const STARTERS=['CAT','DOG','SUN','BEE','FOX','OWL','JAM','ZAP','MIX','HUT','RAY','KEG','WAX','PIN','BOW','LID','GUM','VAN','TOP','NET','RUG','YAK','DEW','HEN','FIG','JOT','ZIP','QUA','BUG','MOP','LOG','SKY'];
+const TIER_ODDS=r=>r<=2?[1,0,0]:r<=4?[.7,.3,0]:r<=6?[.5,.4,.1]:r<=8?[.35,.45,.2]:[.25,.45,.3];
+const STARTERS=['CAT','DOG','SUN','BEE','FOX','OWL','JAM','ZAP','MIX','HUT','RAY','KEG','WAX','PIN','BOW','LID','GUM','VAN','TOP','NET','RUG','YAK','DEW','HEN','FIG','JOT','ZIP','BUG','MOP','LOG','SKY','CUP','DEN','RIB','TIN','WEB','POD','HOG'];
 const GHOST_A=['Sly','Grumpy','Brave','Sleepy','Clever','Wild','Quiet','Fuzzy','Lucky','Bold','Tiny','Rusty','Swift','Odd'];
 const GHOST_N=['Pencil','Owl','Eraser','Badger','Quill','Crayon','Inkwell','Fox','Notebook','Comma','Ferret','Stapler','Moth','Otter'];
-const wcol=ch=>`hsl(${(ch.charCodeAt(0)*47)%360},80%,62%)`;
+const schoolOf=ch=>LETTERS[ch].s;
+const scol=ch=>SCHOOLS[schoolOf(ch)].col;
 
 // ---------- grid helpers ----------
-const inB=(r,c)=>r>=0&&r<ROWS&&c>=0&&c<COLS;
-const emptyGrid=()=>Array.from({length:ROWS},()=>Array(COLS).fill(null));
+const inB=(r,c)=>r>=0&&r<MAXR&&c>=0&&c<MAXC;
+const emptyGrid=()=>Array.from({length:MAXR},()=>Array(MAXC).fill(null));
 function norm(s){const mr=Math.min(...s.map(p=>p[0])),mc=Math.min(...s.map(p=>p[1]));return s.map(([r,c])=>[r-mr,c-mc]);}
 const rotShape=s=>norm(s.map(([r,c])=>[c,-r]));
 const flipShape=s=>norm(s.map(([r,c])=>[r,-c]));
 const cellsOf=(shape,r0,c0)=>shape.map(([r,c])=>[r0+r,c0+c]);
 const pieceCells=p=>cellsOf(p.shape,p.r,p.c);
 function pieceAt(pieces,r,c){return pieces.find(p=>pieceCells(p).some(([a,b])=>a===r&&b===c))||null;}
-function canPlaceOn(grid,pieces,shape,r0,c0){
-  for(const [r,c] of cellsOf(shape,r0,c0)){ if(!inB(r,c)||!grid[r][c]) return false; if(pieceAt(pieces,r,c)) return false; }
+function canPlaceOn(grid,pieces,shape,r0,c0,gw,gh){
+  for(const [r,c] of cellsOf(shape,r0,c0)){ if(r<0||c<0||r>=gh||c>=gw||!grid[r][c]) return false; if(pieceAt(pieces,r,c)) return false; }
   return true;
 }
 function getRuns(grid){
   const out=[];
-  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){ if(!grid[r][c]) continue;
+  for(let r=0;r<MAXR;r++) for(let c=0;c<MAXC;c++){ if(!grid[r][c]) continue;
     for(const [dr,dc,dir] of [[0,1,'a'],[1,0,'d']]){
       if(inB(r-dr,c-dc)&&grid[r-dr][c-dc]) continue;
       if(!inB(r+dr,c+dc)||!grid[r+dr][c+dc]) continue;
@@ -112,34 +172,60 @@ function getRuns(grid){
     }}
   return out;
 }
+function touching(a,b){const A=pieceCells(a),B=pieceCells(b);return A.some(([r,c])=>B.some(([x,y])=>Math.abs(r-x)+Math.abs(c-y)===1));}
+function pendingRecipes(pieces){
+  const out=[], used=new Set();
+  for(const [x,y,z] of RECIPES) for(const a of pieces) for(const b of pieces){
+    if(a===b||used.has(a)||used.has(b)||a.id!==x||b.id!==y) continue;
+    if(touching(a,b)){out.push({a,b,result:z}); used.add(a); used.add(b);}
+  }
+  return out;
+}
 
 // ---------- fighter (a board ready for battle) ----------
-function wordStats(w){
-  const W=WEAPONS[w.text[0]], L=w.cells.length;
-  let dmgM=(1+L*L/10)/1.9, cdM=1, shots=W.shots||1, slow=W.slow||0, chain=W.chain||0, hp=0, regen=0, shield=0, splash=0, leech=0, twin=0, crit=0;
-  const lines=[], pcs=new Set();
-  for(let i=1;i<L;i++){const ch=w.text[i], bo=BOOSTS[ch]||DEF_BOOST;
-    if(bo.dmg) dmgM+=bo.dmg; if(bo.cd) cdM*=1-bo.cd; if(bo.shots) shots+=bo.shots; if(bo.slow) slow+=bo.slow;
-    if(bo.chain) chain+=bo.chain; if(bo.hp) hp+=bo.hp; if(bo.regen) regen+=bo.regen; if(bo.shield) shield+=bo.shield;
-    lines.push(ch+': '+bo.t);}
-  for(const cl of w.cells){const m=cl.mods; for(const k in m) pcs.add(k);
-    if(m.power) dmgM+=.25*m.power; if(m.haste) cdM*=1-.1*m.haste; if(m.spark) splash+=m.spark; if(m.frost) slow+=.3*m.frost;
-    if(m.leech) leech+=.15*m.leech; if(m.twin) twin+=.15*m.twin; if(m.focus) crit+=.1*m.focus;}
-  cdM=Math.max(.35,cdM);
-  return {W,dmg:W.dmg*dmgM,cd:W.cd*cdM,shots,slow,chain,hp,regen,shield,splash:Math.min(4,splash),leech,twin:Math.min(.9,twin),crit:Math.min(.9,crit),lines,len:(1+L*L/10)/1.9,pieces:[...pcs]};
+function wordStats(w,f){
+  const first=w.text[0], Ld=LETTERS[first], L=w.cells.length;
+  let lenEff=L; for(const cl of w.cells) if(cl.gem==='topaz') lenEff++; if(f.writer==='poet'&&L>=5) lenEff++;
+  const lenF=(1+lenEff*lenEff/10)/1.9;
+  let amt=1,spd=0,burnF=0,poisF=0,healF=0,shieldF=0,slowF=0,chargeX=0,twin=0,crit=0,leech=0,dotAmp=0,healAmp=0,linkAmp=0,startCharge=0;
+  const inner={strike:0,flame:0,venom:0,ward:0,bloom:0,spark:0};
+  for(let i=1;i<L;i++) inner[schoolOf(w.text[i])]++;
+  amt+=inner.strike*.08; burnF+=inner.flame*.6; poisF+=inner.venom*.3; shieldF+=inner.ward*2; healF+=inner.bloom*2; spd+=inner.spark*.04;
+  if(f.rules.includes('harmony')){let v=0; for(let i=1;i<L;i++) if(VOWELS.includes(w.text[i])) v++; shieldF+=v; healF+=v;}
+  const pcs=new Set();
+  for(const cl of w.cells){const m=cl.mods; for(const k of cl.pids) pcs.add(k);
+    amt+=m.amt||0; spd+=m.spd||0; burnF+=m.burnF||0; poisF+=m.poisF||0; healF+=m.healF||0; shieldF+=m.shieldF||0; slowF+=m.slowF||0;
+    chargeX+=m.chargeX||0; twin+=m.twin||0; crit+=m.crit||0; leech+=m.leech||0; dotAmp+=m.dotAmp||0; healAmp+=m.healAmp||0; linkAmp+=m.linkAmp||0; startCharge+=m.startCharge||0;
+    if(L>=6) amt+=m.longAmt||0; if(L>=5) spd+=m.longSpd||0;}
+  const nl=w.links.length;
+  if(Ld.s==='strike') amt+=nl*(f.writer==='editor'?.25:.15);
+  for(const lw of w.links) if(lw.school==='spark') spd+=.06;
+  if(f.writer==='speed'&&Ld.s==='spark') spd+=.2;
+  if(f.writer==='speed') startCharge+=1;
+  if(f.rules.includes('tempo')) spd+=.15;
+  if(f.rules.includes('short')&&L<=3) amt+=.6;
+  const linkMul=1+linkAmp+(f.writer==='editor'?.5:0)+(f.rules.includes('cross')?1:0);
+  const PASS={flame:.7,venom:.35,ward:2,bloom:2};
+  const m=lenF*amt;
+  return {L:Ld,fx:Ld.fx,cd:Ld.cd*Math.max(.35,1-spd),m,tm:Math.min(2,Math.sqrt(lenF)),lenF,amt,
+    burnF,poisF,healF,shieldF,slowF,chargeX,twin:Math.min(.9,twin),crit:Math.min(.9,crit),leech,dotAmp,healAmp,
+    pass:PASS[Ld.s]?PASS[Ld.s]*lenF*linkMul:0,startCharge,pieces:[...pcs],spd};
 }
 function buildFighter(model){
   const runs=getRuns(model.grid), valid=runs.filter(r=>r.valid), cells=new Map();
-  for(const run of valid) for(const [r,c] of run.cells){const k=r+','+c;
-    if(!cells.has(k)) cells.set(k,{ch:model.grid[r][c].ch,r,c,mods:{},hp:0,max:0,alive:true,poison:[],shield:0,flash:0,regen:0,shield0:0,thorns:0});}
-  for(const p of model.pieces) for(const [r,c] of pieceCells(p)){const cl=cells.get(r+','+c); if(cl) cl.mods[p.id]=(cl.mods[p.id]||0)+LV[p.lvl];}
-  const words=valid.map(run=>({text:run.text,dir:run.dir,cells:run.cells.map(([r,c])=>cells.get(r+','+c)),timer:0,dealt:0,st:null}));
-  for(const cl of cells.values()){cl.max=BASE_HP;}
-  for(const w of words){w.st=wordStats(w); for(const cl of w.cells){cl.max+=w.st.hp;cl.regen+=w.st.regen;cl.shield0+=w.st.shield;}}
-  for(const cl of cells.values()){const m=cl.mods;
-    cl.max=Math.round(cl.max*(1+.6*(m.armor||0))); cl.regen+=1.5*(m.mend||0); cl.shield0+=20*(m.shield||0); cl.thorns=4*(m.thorns||0);
-    cl.hp=cl.max; cl.shield=cl.shield0;}
-  return {cells,words,runs,pieces:model.pieces,name:model.name||'',ox:0,oy:0,cs:46,grid:model.grid};
+  for(const run of valid) for(const [r,c] of run.cells){const k=r+','+c, L=model.grid[r][c];
+    if(!cells.has(k)) cells.set(k,{ch:L.ch,gem:L.gem||null,r,c,mods:{},pids:[]});}
+  for(const p of model.pieces){const d=PIECE[p.id]; for(const [r,c] of pieceCells(p)){const cl=cells.get(r+','+c); if(!cl) continue; cl.pids.push(p.id);
+    for(const k in d.fx) cl.mods[k]=(cl.mods[k]||0)+d.fx[k]*LV[p.lvl];}}
+  for(const cl of cells.values()) if(cl.gem){const fx=GEMS[cl.gem].fx; for(const k in fx) cl.mods[k]=(cl.mods[k]||0)+fx[k];}
+  const words=valid.map(run=>({text:run.text,dir:run.dir,school:schoolOf(run.text[0]),cells:run.cells.map(([r,c])=>cells.get(r+','+c)),links:[],st:null}));
+  for(const a of words) for(const b of words) if(a!==b&&a.cells.some(c=>b.cells.includes(c))) a.links.push(b);
+  const f={cells,words,runs,pieces:model.pieces,name:model.name||'',writer:model.writer||null,rules:model.rules||[],gw:model.gw||START_W,gh:model.gh||START_H,ox:0,oy:0,cs:40,
+    shield0:0,thorns0:0};
+  f.has=id=>f.rules.includes(id);
+  for(const w of words) w.st=wordStats(w,f);
+  for(const cl of cells.values()){f.shield0+=cl.mods.shieldS||0; f.thorns0+=cl.mods.thornsS||0;}
+  return f;
 }
 
 // ---------- AI opponents ----------
@@ -150,196 +236,266 @@ function wordIndex(){
     const b=WIDX[L]=WIDX[L]||{list:[],by:{}}; b.list.push(up); for(const ch of new Set(up)) (b.by[ch]=b.by[ch]||[]).push(up);}
   return WIDX;
 }
-function tryPlace(grid,word,sr,sc,dr,dc){
+function tryPlace(grid,word,sr,sc,dr,dc,gw,gh){
   const er=sr+dr*(word.length-1), ec=sc+dc*(word.length-1);
-  if(!inB(sr,sc)||!inB(er,ec)) return 0;
+  if(sr<0||sc<0||er>=gh||ec>=gw) return 0;
   const placed=[]; let ok=true;
   for(let i=0;i<word.length;i++){const r=sr+dr*i,c=sc+dc*i,g=grid[r][c];
     if(g){ if(g.ch!==word[i]){ok=false;break;} } else {grid[r][c]={ch:word[i]}; placed.push([r,c]);}}
   if(ok&&placed.length&&getRuns(grid).every(x=>x.valid)) return placed.length;
   for(const [r,c] of placed) grid[r][c]=null; return 0;
 }
+const regionFor=r=>({gw:Math.min(MAXC,START_W+Math.floor(r/2)),gh:Math.min(MAXR,START_H+Math.floor(r/3))});
 function genOpponent(round,seed){
   const rng=mulberry(seed), R=a=>a[Math.floor(rng()*a.length)], idx=wordIndex();
-  const target=Math.min(34,5+Math.round(2.4*(round-1)));
+  const {gw,gh}=regionFor(round), target=Math.min(34,5+Math.round(2.4*(round-1)));
+  const writer=R(Object.keys(WRITERS)), sch=Object.keys(SCHOOLS), favor=new Set([R(sch),R(sch)]);
+  const wants=w=>favor.has(schoolOf(w[0]));
+  const choose=list=>{for(let k=0;k<14;k++){const w=R(list); if(wants(w)||k===13) return w;} };
   const grid=emptyGrid();
-  const L0=clamp(3+Math.floor(rng()*3),3,Math.max(3,Math.min(5,target)));
-  const w0=R(idx[L0].list), c0=Math.floor((COLS-L0)/2);
-  for(let i=0;i<L0;i++) grid[3][c0+i]={ch:w0[i]};
+  const L0=clamp(3+Math.floor(rng()*3),3,Math.min(5,gw));
+  const w0=choose(idx[L0].list), r0=Math.floor(gh/2), c0=Math.floor((gw-L0)/2);
+  for(let i=0;i<L0;i++) grid[r0][c0+i]={ch:w0[i]};
   let count=L0;
   for(let a=0;a<500&&count<target;a++){
-    const filled=[]; for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(grid[r][c]) filled.push([r,c]);
+    const filled=[]; for(let r=0;r<gh;r++) for(let c=0;c<gw;c++) if(grid[r][c]) filled.push([r,c]);
     const [cr,cc]=R(filled), down=rng()<.5, ch=grid[cr][cc].ch;
     const maxL=clamp(target-count+1,3,7), L=3+Math.floor(rng()*(maxL-2));
     const bucket=idx[L]&&idx[L].by[ch]; if(!bucket) continue;
-    const word=R(bucket), pos=[]; for(let i=0;i<word.length;i++) if(word[i]===ch) pos.push(i);
+    const word=choose(bucket), pos=[]; for(let i=0;i<word.length;i++) if(word[i]===ch) pos.push(i);
     const i=R(pos);
-    count+=tryPlace(grid,word,cr-(down?i:0),cc-(down?0:i),down?1:0,down?0:1);
+    count+=tryPlace(grid,word,cr-(down?i:0),cc-(down?0:i),down?1:0,down?0:1,gw,gh);
   }
-  const pieces=[], nP=round<2?0:Math.min(9,1+Math.floor((round-2)*.75)), maxTier=1+(round>=3)+(round>=6);
-  const letters=[]; for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(grid[r][c]) letters.push([r,c]);
-  for(let n=0;n<nP;n++) for(let t=0;t<80;t++){
-    const def=R(PIECES.filter(p=>p.tier<=maxTier)); let shape=SH[def.shape].map(p=>p.slice());
-    const turns=Math.floor(rng()*4); for(let k=0;k<turns;k++) shape=rotShape(shape); if(rng()<.5) shape=flipShape(shape);
-    const [ar,ac]=R(letters), s=R(shape), r0=ar-s[0], c0=ac-s[1];
-    if(canPlaceOn(grid,pieces,shape,r0,c0)){const lvl=(round>=8&&rng()<.35)?3:(round>=4&&rng()<.45)?2:1; pieces.push({id:def.id,lvl,shape,r:r0,c:c0}); break;}
+  const letters=[]; for(let r=0;r<gh;r++) for(let c=0;c<gw;c++) if(grid[r][c]) letters.push([r,c]);
+  const pieces=[], nP=round<2?0:Math.min(9,1+Math.floor((round-2)*.75)), odds=TIER_ODDS(round);
+  const pool=PIECES.filter(p=>p.tier!=='R'&&(!p.writer||p.writer===writer));
+  for(let n=0;n<nP;n++){
+    let tier=1, x=rng(); if(x>odds[0]) tier=x>odds[0]+odds[1]?3:2;
+    const cand=pool.filter(p=>p.tier===tier); if(!cand.length) continue;
+    for(let t=0;t<80;t++){
+      const def=R(cand); let shape=SH[def.shape].map(p=>p.slice());
+      const turns=Math.floor(rng()*4); for(let k=0;k<turns;k++) shape=rotShape(shape); if(rng()<.5) shape=flipShape(shape);
+      const [ar,ac]=R(letters), s=R(shape), pr=ar-s[0], pc=ac-s[1];
+      if(canPlaceOn(grid,pieces,shape,pr,pc,gw,gh)){const lvl=(round>=8&&rng()<.35)?3:(round>=4&&rng()<.45)?2:1; pieces.push({id:def.id,lvl,shape,r:pr,c:pc}); break;}
+    }
   }
-  return {grid,pieces,name:R(GHOST_A)+' '+R(GHOST_N)};
+  const nG=Math.floor(round/3); for(let g=0;g<nG;g++){const [ar,ac]=R(letters); if(!grid[ar][ac].gem) grid[ar][ac].gem=R(GEM_IDS);}
+  const rules=[]; const rp=RULES.filter(x=>x.id!=='rich'&&x.id!=='bank');
+  if(round>=5) rules.push(R(rp).id); if(round>=9){const x=R(rp).id; if(!rules.includes(x)) rules.push(x);}
+  return {grid,pieces,gw,gh,writer,rules,name:R(GHOST_A)+' '+R(GHOST_N)};
 }
 
 // ---------- battle ----------
-let P=null,E=null,fight=null,skipping=false,shake=0;
-const aliveOf=b=>{const o=[];for(const c of b.cells.values()) if(c.alive) o.push(c); return o;};
-function nb4(b,cl){const o=[];for(const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]){const x=b.cells.get((cl.r+dr)+','+(cl.c+dc)); if(x) o.push(x);} return o;}
-function nearest(list,cl){let best=null,bd=1e9;for(const x of list){if(x===cl)continue;const d=(x.r-cl.r)**2+(x.c-cl.c)**2;if(d<bd){bd=d;best=x;}}return best;}
-const cxy=(b,cl)=>({x:b.ox+(cl.c+.5)*b.cs,y:b.oy+(cl.r+.5)*b.cs});
-function fx(o){if(fight&&!skipping) fight.fx.push(Object.assign({t:0},o));}
-function addText(b,cl,txt,col,big){const p=cxy(b,cl);fx({k:'txt',x:p.x+rnd(-10,10),y:p.y-12,txt,col,life:.8,big});}
-function startFight(){
-  for(const b of [P,E]) for(const w of b.words){w.timer=w.st.cd*rnd(.4,.9);w.dealt=0;}
-  fight={t:0,proj:[],fx:[],done:false,win:0,endT:0};
+let P=null,E=null,SP=null,SE=null,fight=null,skipping=false,shake=0;
+function makeSide(f,round){
+  const max=Math.round(hpFor(round)*(f.has('thick')?1.3:1));
+  const s={f,max,hp:max,shield:f.shield0+(f.has('iron')?max*.25:0)+(f.writer==='monk'?10:0),burn:0,poison:0,regen:0,thorns:f.thorns0,
+    tB:0,t1:0,tS:0,kS:0,second:false,noDecay:false,inc:{hit:0,burn:0,poison:0,thorns:0,storm:0},out:{dmg:0,burn:0,poison:0,heal:0,shield:0},fl:0};
+  for(const w of f.words){w.t=Math.min(w.st.cd*.95,w.st.startCharge); w.haste=0; w.slow=0; w.freeze=0; w.glow=0; w.rec={dmg:0,burn:0,poison:0,heal:0,shield:0,fires:0};}
+  return s;
 }
-function hurt(b,cl,amt,srcB,srcW,quiet,crit){
-  if(!cl.alive||!(amt>0)) return 0;
-  if(cl.shield>0){const s=Math.min(cl.shield,amt);cl.shield-=s;amt-=s; if(amt<=0){if(!quiet) addText(b,cl,'block','#9fd8ff'); return 0;}}
-  const real=Math.min(amt,cl.hp); if(srcW) srcW.dealt+=real;
-  cl.hp-=amt; cl.flash=.12;
-  if(!quiet) addText(b,cl,(crit?'CRIT ':'')+Math.max(1,Math.round(amt)),crit?'#ffe066':'#ffd6c4',crit);
-  if(cl.hp<=0){cl.hp=0;cl.alive=false;const p=cxy(b,cl);fx({k:'ring',x:p.x,y:p.y,life:.5});shake=Math.max(shake,5);snd(90,.25,'sawtooth',.06,.4);}
-  if(srcB&&cl.thorns&&srcW&&srcW.cells[0].alive) hurt(srcB,srcW.cells[0],cl.thorns,null,null,false);
-  return real;
+function barPos(s){const f=s.f; return {x:f.ox+f.gw*f.cs/2,y:f.oy-48};}
+function fx(o){if(fight&&!skipping&&fight.fx.length<160) fight.fx.push(Object.assign({t:0},o));}
+function ftext(s,txt,col){const p=barPos(s); fx({k:'txt',x:p.x+rnd(-120,120),y:p.y-6,txt,col,life:.9});}
+function wpos(f,w){const c=w.cells[0]; return {x:f.ox+(c.c+.5)*f.cs,y:f.oy+(c.r+.5)*f.cs};}
+function shot(me,foe,w,col,kind){if(skipping) return; const a=wpos(me.f,w), b=barPos(foe); fight.proj.push({x0:a.x,y0:a.y,x1:b.x+rnd(-80,80),y1:b.y,t:0,dur:.35,col,kind});}
+function logEv(s,txt){if(skipping||!fight) return; fight.log.unshift({side:s===SP?0:1,txt}); if(fight.log.length>16) fight.log.pop();}
+function damage(s,amt,cat,src,pierce){
+  if(!(amt>0)||fight.done) return 0;
+  s.inc[cat]+=amt;
+  if(!pierce&&s.shield>0){const a=Math.min(s.shield,amt); s.shield-=a; amt-=a;}
+  s.hp-=amt; if(amt>=1) s.fl=.15;
+  if(amt>=1&&cat!=='storm'&&cat!=='poison') ftext(s,'-'+Math.round(amt),'#ffb0a0');
+  return amt;
 }
-function healLowest(b,cells,amt){
-  const own=cells.filter(c=>c.alive&&c.hp<c.max); if(!own.length) return 0;
-  const t=own.reduce((a,x)=>x.hp/x.max<a.hp/a.max?x:a); const h=Math.min(t.max-t.hp,amt); t.hp+=h;
-  if(h>=1) addText(b,t,'+'+Math.round(h),'#8ff09a'); return h;
+function burnTick(s){
+  let d=s.burn*.3; s.inc.burn+=d;
+  if(s.shield>0){const ab=Math.min(s.shield,d/2); s.shield-=ab; d-=ab*2;}
+  s.hp-=d; if(!s.noDecay){s.burn*=.9; if(s.burn<.3) s.burn=0;}
 }
-function slowAt(b,cl,s){for(const w of b.words) if(w.cells.includes(cl)) w.timer+=s;}
-function launch(fb,fc,tb,tc,fn,delay,col,kind){
-  const a=cxy(fb,fc),z=cxy(tb,tc),d=Math.hypot(z.x-a.x,z.y-a.y);
-  fight.proj.push({fb,fc,tb,tc,fn,col,kind,t:-(delay||0),dur:.22+(isFinite(d)?d:400)/1600});
+function heal(s,w,a,silent){
+  if(!(a>0)) return; a*=(s.f.writer==='monk'?1.25:1)*(1+(w?w.st.healAmp:0));
+  const h=Math.min(s.max-s.hp,a); s.hp+=h; s.burn=Math.max(0,s.burn-a*.1); s.poison=Math.max(0,s.poison-a*.1);
+  if(s.f.has('overflow')&&a>h) s.shield+=a-h;
+  if(w){w.rec.heal+=h;} s.out.heal+=h; if(!silent&&h>=1) ftext(s,'+'+Math.round(h),'#8ff09a');
 }
-function arrive(p){let c=p.tc; if(!c.alive){const a=aliveOf(p.tb); if(!a.length) return; c=nearest(a,c)||a[0];} p.fn(c);}
-let lastFireSnd=0;
-function fire(me,foe,w,delay0=0,isTwin=false){
-  const st=w.st,W=st.W,k=W.k,from=w.cells[0],col=wcol(w.text[0]),D=st.dmg;
-  const extra=1+.3*Math.max(0,st.shots-(W.shots||1));
-  const go=(t,fn,d,kind=k)=>launch(me,from,foe,t,fn,delay0+(d||0),col,kind);
-  if(performance.now()-lastFireSnd>70){lastFireSnd=performance.now(); snd(300+(w.text.charCodeAt(0)-65)*25,.05,'triangle',.025);}
-  if(!isTwin&&st.twin&&Math.random()<st.twin) fire(me,foe,w,delay0+.25,true);
-  if(k==='heal'){
-    for(let i=0;i<st.shots;i++){const own=aliveOf(me); if(!own.length) return;
-      const t=own.reduce((a,b)=>b.hp/b.max<a.hp/a.max?b:a);
-      launch(me,from,me,t,c=>{const h=Math.min(c.max-c.hp,D);c.hp+=h;w.dealt+=h;addText(me,c,'+'+Math.round(D),'#8ff09a');},delay0+i*.15,'#8ff09a','heal');}
-    return;}
-  const tg=aliveOf(foe); if(!tg.length) return;
-  const hit=(c,a)=>{
-    let crit=false; if(st.crit&&Math.random()<st.crit){a*=2;crit=true;}
-    const real=hurt(foe,c,a,me,w,false,crit);
-    if(st.leech&&real>0) healLowest(me,w.cells,real*st.leech);
-    if(st.slow) slowAt(foe,c,st.slow);
-    if(st.splash){const n=nb4(foe,c).filter(x=>x.alive); let s=Math.floor(st.splash)+(Math.random()<st.splash%1?1:0);
-      while(s-->0&&n.length) hurt(foe,n.splice(Math.random()*n.length|0,1)[0],a*.5,me,w);}
-  };
-  const boom=(c,r)=>{const p=cxy(foe,c); fx({k:'boom',x:p.x,y:p.y,r,col,life:.35});};
-  switch(k){
-    case 'shot': for(let i=0;i<st.shots;i++) go(pick(tg),c=>hit(c,D),i*.12); break;
-    case 'multi': for(let i=0;i<st.shots;i++) go(pick(tg),c=>hit(c,D),i*.08); break;
-    case 'weak': for(let i=0;i<st.shots;i++) go(tg.reduce((a,b)=>b.hp<a.hp?b:a),c=>hit(c,D),i*.12); break;
-    case 'twice': for(let i=0;i<st.shots;i++){const t=pick(tg); go(t,c=>hit(c,D),i*.2); go(t,c=>hit(c,D),i*.2+.12);} break;
-    case 'scatter': {const t=pick(tg), area=[t,...nb4(foe,t)]; for(let i=0;i<st.shots;i++) go(pick(area),c=>hit(c,D),i*.03); break;}
-    case 'splash': go(pick(tg),c=>{boom(c,foe.cs*1.1); hit(c,D*extra); for(const n of nb4(foe,c)) if(n.alive) hurt(foe,n,D*extra*.5,me,w);}); break;
-    case 'row': case 'col': go(pick(tg),c=>{fx({k:'beam',b:foe,row:k==='row',idx:k==='row'?c.r:c.c,col,life:.3});
-      for(const x of aliveOf(foe)) if(k==='row'?x.r===c.r:x.c===c.c) hit(x,D*extra);}); break;
-    case 'all': for(const t of tg) go(t,c=>hit(c,D*extra),0); if(W.push) for(const fw of foe.words) fw.timer+=W.push; break;
-    case 'pierce': for(let i=0;i<st.shots;i++) go(pick(tg),c=>{hit(c,D); const n=nearest(aliveOf(foe),c); if(n&&fight) launch(foe,c,foe,n,x=>hit(x,D*.7),0,col,'pierce');},i*.15); break;
-    case 'chain': for(let i=0;i<st.shots;i++){const seen=new Set();
-      const hop=(c,left)=>{hit(c,D);seen.add(c); if(left<=0) return; const n=nearest(aliveOf(foe).filter(x=>!seen.has(x)),c); if(n) launch(foe,c,foe,n,x=>hop(x,left-1),0,col,'chain');};
-      go(pick(tg),c=>hop(c,st.chain-1),i*.15);} break;
-    case 'dot': go(pick(tg),c=>{boom(c,foe.cs*.9); hit(c,D*extra); for(const x of [c,...nb4(foe,c)]) if(x.alive) x.poison.push({dps:D*extra,t:W.dur,src:w});}); break;
-    case 'slowall': go(pick(tg),c=>{boom(c,foe.cs*1.6); hit(c,D*extra); for(const fw of foe.words) fw.timer+=.6;}); break;
-    case 'cross': go(pick(tg),c=>{fx({k:'x',b:foe,r:c.r,c:c.c,col,life:.35}); hit(c,D*extra);
-      for(const [dr,dc] of [[1,1],[1,-1],[-1,1],[-1,-1]]){const x=foe.cells.get((c.r+dr)+','+(c.c+dc)); if(x&&x.alive) hit(x,D*extra*.7);}}); break;
-  }
+function gainShield(s,w,a){if(!(a>0)) return; s.shield+=a; if(w) w.rec.shield+=a; s.out.shield+=a;}
+const dotMul=(s,w)=>(s.f.writer==='alchemist'?1.25:1)*(1+(w?w.st.dotAmp:0));
+function applyBurn(me,foe,w,a){if(!(a>0)) return; a*=dotMul(me,w); foe.burn+=a; if(me.f.has('wildfire')) foe.noDecay=true; w.rec.burn+=a; me.out.burn+=a;}
+function applyPoison(me,foe,w,a){if(!(a>0)) return; a*=dotMul(me,w); foe.poison+=a; w.rec.poison+=a; me.out.poison+=a;}
+function hit(me,foe,w,a){
+  if(me.f.has('shock')&&foe.poison>=8) a*=1.5;
+  damage(foe,a,'hit'); w.rec.dmg+=a; me.out.dmg+=a;
+  const lf=(w.st.leech||0)+(me.f.has('vamp')?.15:0); if(lf) heal(me,null,a*lf,true);
+  if(foe.thorns>0) damage(me,foe.thorns,'thorns');
 }
-const hpFrac=b=>{let h=0,m=0;for(const c of b.cells.values()){h+=c.hp;m+=c.max;}return m?h/m:0;};
-function step(dt){
-  fight.t+=dt;
-  if(!fight.done){
-    const fat=fight.t>FATIGUE?.6*(fight.t-FATIGUE)*dt:0;
-    for(const [me,foe] of [[P,E],[E,P]]){
-      for(const cl of me.cells.values()){ if(!cl.alive) continue; cl.flash=Math.max(0,cl.flash-dt);
-        if(cl.regen) cl.hp=Math.min(cl.max,cl.hp+cl.regen*dt);
-        for(const p of cl.poison){p.t-=dt; hurt(me,cl,p.dps*dt,null,p.src,true);}
-        cl.poison=cl.poison.filter(p=>p.t>0);
-        if(fat) hurt(me,cl,fat,null,null,true);}
-      for(const w of me.words){ if(!w.cells[0].alive) continue; w.timer-=dt; if(w.timer<=0){w.timer+=w.st.cd; fire(me,foe,w);} }
+const charge=(w,x)=>{w.t=Math.min(w.st.cd,w.t+x);};
+const linksOrOwn=(s,w)=>w.links.length?w.links:s.f.words.filter(x=>x!==w);
+function slowEnemy(foe,n,d){const ws=foe.f.words.slice(); for(let i=0;i<n&&ws.length;i++){const w=ws.splice(Math.random()*ws.length|0,1)[0]; w.slow=Math.min(6,w.slow+d);}}
+function freezeEnemy(foe,d){if(!foe.f.words.length) return; const w=pick(foe.f.words); w.freeze=Math.min(4,w.freeze+d);}
+function fire(me,foe,w,isRepeat){
+  const st=w.st, T=st.tm; let m=st.m, crit=false;
+  if(st.crit&&Math.random()<st.crit){m*=2;crit=true;}
+  const cm=crit?2:1; w.glow=.3; w.rec.fires++;
+  const col=SCHOOLS[w.school].col;
+  for(const [k,a,b] of st.fx){
+    switch(k){
+      case 'dmg': hit(me,foe,w,a*m); shot(me,foe,w,col,'hit'); break;
+      case 'hits': for(let i=0;i<a;i++) hit(me,foe,w,b*m); shot(me,foe,w,col,'multi'); break;
+      case 'exec': hit(me,foe,w,a*m*(foe.hp<foe.max/2?1.5:1)); shot(me,foe,w,col,'hit'); break;
+      case 'burn': applyBurn(me,foe,w,a*m); shot(me,foe,w,col,'dot'); break;
+      case 'poison': applyPoison(me,foe,w,a*m); shot(me,foe,w,col,'dot'); break;
+      case 'shield': gainShield(me,w,a*m); break;
+      case 'thorns': me.thorns+=a*m; break;
+      case 'heal': heal(me,w,a*m); break;
+      case 'cleanse': me.burn=Math.max(0,me.burn-a*m); me.poison=Math.max(0,me.poison-a*m); break;
+      case 'regen': me.regen+=a*m; break;
+      case 'joy': if(me.hp>=me.max) gainShield(me,w,a*m); else heal(me,w,a*m); break;
+      case 'slow': slowEnemy(foe,1,a*T); break;
+      case 'slow2': slowEnemy(foe,2,a*T); shot(me,foe,w,col,'dot'); break;
+      case 'freeze': freezeEnemy(foe,a*T); shot(me,foe,w,'#9fe8ff','dot'); break;
+      case 'chargeLinks': for(const lw of linksOrOwn(me,w)) charge(lw,a*T*(w.links.length?1:.5)); break;
+      case 'hasteLinks': {const t=w.links.length?w.links:[pick(linksOrOwn(me,w))].filter(Boolean); for(const lw of t) lw.haste=Math.max(lw.haste,a*T);} break;
+      case 'echo': if(!isRepeat){const c=linksOrOwn(me,w).filter(x=>x.st.L.n!=='Echo'); if(c.length) fire(me,foe,pick(c),true);} break;
+      case 'chargeSchool': for(const lw of me.f.words) if(lw!==w&&lw.school===b) charge(lw,a*T); break;
+      case 'chargeAll': for(const lw of me.f.words) if(lw!==w) charge(lw,a*T); break;
     }
   }
-  for(const p of fight.proj){p.t+=dt; if(p.t>=p.dur&&!p.hit){p.hit=true; if(!fight.done) arrive(p);}}
-  fight.proj=fight.proj.filter(p=>!p.hit);
+  if(st.burnF) applyBurn(me,foe,w,st.burnF*cm);
+  if(st.poisF) applyPoison(me,foe,w,st.poisF*cm);
+  if(st.healF) heal(me,w,st.healF*cm);
+  if(st.shieldF) gainShield(me,w,st.shieldF*cm);
+  if(st.slowF) slowEnemy(foe,1,st.slowF);
+  if(st.chargeX) for(const lw of w.links) charge(lw,st.chargeX);
+  for(const lw of w.links){const p=lw.st.pass; if(!p) continue;
+    if(lw.school==='flame') applyBurn(me,foe,lw,p); else if(lw.school==='venom') applyPoison(me,foe,lw,p);
+    else if(lw.school==='ward') gainShield(me,lw,p); else if(lw.school==='bloom') heal(me,lw,p,true);}
+  if(!skipping) logEv(me,(crit?'CRIT ':'')+w.text+(isRepeat?' again':'')+':  '+fxSummary(st).split(', ').slice(0,2).join(', '));
+  if(!isRepeat&&((st.twin&&Math.random()<st.twin)||(me.f.has('epic')&&w.cells.length>=6))) fire(me,foe,w,true);
+}
+function startFight(round){
+  SP=makeSide(P,round); SE=makeSide(E,round);
+  fight={t:0,proj:[],fx:[],log:[],done:false,win:0,endT:0,round};
+}
+function stepSide(s,o,dt){
+  s.fl=Math.max(0,s.fl-dt);
+  s.tB+=dt; while(s.tB>=.5){s.tB-=.5; if(s.burn>0) burnTick(s);}
+  s.t1+=dt; while(s.t1>=1){s.t1-=1; if(s.poison>0) damage(s,s.poison,'poison',null,true); if(s.regen>0) heal(s,null,s.regen,true);}
+  if(fight.t>STORM){s.tS+=dt; while(s.tS>=.5){s.tS-=.5; s.kS++; damage(s,1+1.5*s.kS,'storm',null,true);}}
+  if(s.f.has('second')&&!s.second&&s.hp>0&&s.hp<s.max*.3){s.second=true; heal(s,null,s.max*.3); logEv(s,'Second Wind!');}
+  for(const w of s.f.words){
+    w.glow=Math.max(0,w.glow-dt);
+    if(w.freeze>0){w.freeze-=dt; continue;}
+    let r=1; if(w.haste>0){r*=2; w.haste-=dt;} if(w.slow>0){r*=.5; w.slow-=dt;}
+    w.t+=dt*r; if(w.t>=w.st.cd){w.t-=w.st.cd; if(w.t>w.st.cd) w.t=0; fire(s,o,w,false); if(fight.done) return;}
+  }
+}
+function step(dt){
+  fight.t+=dt;
+  if(!fight.done){ stepSide(SP,SE,dt); stepSide(SE,SP,dt);
+    const pd=SP.hp<=0, ed=SE.hp<=0;
+    if(pd||ed||fight.t>=MAXT){fight.done=true; fight.endT=fight.t;
+      if(ed&&!pd) fight.win=1; else if(pd&&!ed) fight.win=-1; else if(pd&&ed) fight.win=0;
+      else {const a=SP.hp/SP.max,e=SE.hp/SE.max; fight.win=Math.abs(a-e)<.02?0:(a>e?1:-1);}}}
+  for(const p of fight.proj) p.t+=dt; fight.proj=fight.proj.filter(p=>p.t<p.dur);
   for(const f of fight.fx) f.t+=dt; fight.fx=fight.fx.filter(f=>f.t<f.life);
-  if(!fight.done){const pa=aliveOf(P).length, ea=aliveOf(E).length;
-    if(pa===0||ea===0||fight.t>=MAXT){fight.done=true; fight.endT=fight.t;
-      if(ea===0&&pa>0) fight.win=1; else if(pa===0&&ea>0) fight.win=-1; else if(pa===0) fight.win=0;
-      else {const a=hpFrac(P),e=hpFrac(E); fight.win=Math.abs(a-e)<.02?0:(a>e?1:-1);}}}
+}
+function whyText(win){
+  const me=win>=0?SE:SP, cat=Object.entries(me.inc).sort((a,b)=>b[1]-a[1])[0];
+  const who=win>=0?'Your':'Their', amt=Math.round(cat[1]);
+  const tips={
+    hit:win>=0?`${who} direct hits did ${amt}.`:`Their direct hits did ${amt}. Shield (Ward: D M W) blocks hits, and Thorns punish fast hitters.`,
+    burn:win>=0?`${who} Burn did ${amt}.`:`Their Burn did ${amt}. Shield halves Burn, and healing (Bloom: L C Y J) cleanses it.`,
+    poison:win>=0?`${who} Poison did ${amt}.`:`Their Poison did ${amt}. Shields don't stop Poison. Healing cleanses it, and fast damage can win before it stacks.`,
+    thorns:win>=0?`Thorns hurt them for ${amt}.`:`Their Thorns hurt you for ${amt}. Fewer, bigger hits work better against Thorns.`,
+    storm:win>=0?`The Ink storm finished them (${amt}).`:`The Ink storm decided it (${amt}). Build more damage to finish before 30 seconds.`,
+  };
+  return (win>=0?'What won it: ':'What beat you: ')+tips[cat[0]];
 }
 
 // ---------- run state, shop, save ----------
-let S=null, screen='menu', howto=false, msg=null, speed=1, muted=false;
+let S=null, screen='menu', howto=false, msg=null, speed=1, muted=false, writerChoices=[], starterChoices=[];
 let STATS={runs:0,victories:0,best:0};
-try{STATS=Object.assign(STATS,JSON.parse(localStorage.getItem('wb.stats')||'{}')); const st=JSON.parse(localStorage.getItem('wb.settings')||'{}'); speed=st.speed||1; muted=!!st.muted;}catch(e){}
-const saveSettings=()=>{try{localStorage.setItem('wb.settings',JSON.stringify({speed,muted}));}catch(e){}};
-const saveStats=()=>{try{localStorage.setItem('wb.stats',JSON.stringify(STATS));}catch(e){}};
-function save(){try{if(S) localStorage.setItem('wb.run',JSON.stringify(S));}catch(e){}}
-function hasSave(){try{return !!localStorage.getItem('wb.run');}catch(e){return false;}}
-function clearSave(){try{localStorage.removeItem('wb.run');}catch(e){}}
+try{STATS=Object.assign(STATS,JSON.parse(localStorage.getItem('wb2.stats')||'{}')); const st=JSON.parse(localStorage.getItem('wb2.settings')||'{}'); speed=st.speed||1; muted=!!st.muted;}catch(e){}
+const saveSettings=()=>{try{localStorage.setItem('wb2.settings',JSON.stringify({speed,muted}));}catch(e){}};
+const saveStats=()=>{try{localStorage.setItem('wb2.stats',JSON.stringify(STATS));}catch(e){}};
+function save(){try{if(S) localStorage.setItem('wb2.run',JSON.stringify(S));}catch(e){}}
+function hasSave(){try{return !!localStorage.getItem('wb2.run');}catch(e){return false;}}
+function clearSave(){try{localStorage.removeItem('wb2.run');}catch(e){}}
 const letterSlots=()=>5+(S.round>=4)+(S.round>=7);
 const pieceSlots=()=>2+(S.round>=5);
-const maxTier=()=>1+(S.round>=3)+(S.round>=6);
-function rollPiece(){const ok=PIECES.filter(p=>p.tier<=maxTier()); const w=ok.map(p=>p.tier===maxTier()?1.4:1); let t=Math.random()*w.reduce((a,b)=>a+b,0);
-  for(let i=0;i<ok.length;i++){t-=w[i]; if(t<=0) return {id:ok[i].id,frozen:false};} return {id:ok[0].id,frozen:false};}
+const rerollCost=()=>S.rerolls<4?1:2;
+const expandCost=()=>4+S.expands*2;
+const canExpand=()=>S.gw<MAXC||S.gh<MAXR;
+const interestCap=()=>3+(S.rules.includes('bank')?3:0);
+const interest=()=>Math.min(interestCap(),Math.floor(S.gold/10));
+const incomeNext=()=>INCOME+interest()+(S.rules.includes('rich')?2:0);
+const playerModel=()=>({grid:S.model.grid,pieces:S.model.pieces,gw:S.gw,gh:S.gh,writer:S.writer,rules:S.rules,name:'You'});
+const sale=()=>Math.random()<.1;
+const priceOf=it=>it.t==='L'?(it.sale?1:letterCost(it.ch)):it.t==='P'?(it.sale?Math.ceil(PIECE[it.id].cost/2):PIECE[it.id].cost):(it.sale?2:GEM_COST);
+function rollPiece(){
+  const odds=TIER_ODDS(S.round); let tier=1, x=Math.random(); if(x>odds[0]) tier=x>odds[0]+odds[1]?3:2;
+  let ok=PIECES.filter(p=>p.tier===tier&&(!p.writer||p.writer===S.writer)); if(!ok.length) ok=PIECES.filter(p=>p.tier===1&&!p.writer);
+  const w=ok.map(p=>p.writer?1.6:1); let t=Math.random()*w.reduce((a,b)=>a+b,0);
+  for(let i=0;i<ok.length;i++){t-=w[i]; if(t<=0) return {t:'P',id:ok[i].id,frozen:false,sale:sale()};} return {t:'P',id:ok[0].id,frozen:false,sale:false};
+}
 function rollShop(){
   const L=[],Pp=[];
-  for(let i=0;i<letterSlots();i++){const o=S.shop.L[i]; L.push(o&&o.frozen?o:{ch:pick(POOL),frozen:false});}
+  for(let i=0;i<letterSlots();i++){const o=S.shop.L[i]; L.push(o&&o.frozen?o:{t:'L',ch:pick(POOL),frozen:false,sale:sale()});}
   for(let i=0;i<pieceSlots();i++){const o=S.shop.P[i]; Pp.push(o&&o.frozen?o:rollPiece());}
   let v=L.filter(x=>x&&VOWELS.includes(x.ch)).length;
-  for(let tries=0;v<2&&tries<20;tries++){const i=Math.floor(Math.random()*L.length); if(L[i]&&!L[i].frozen&&!VOWELS.includes(L[i].ch)){L[i]={ch:pick('AAEEEIIOOU'),frozen:false};v++;}}
-  S.shop={L,P:Pp};
+  for(let tries=0;v<2&&tries<20;tries++){const i=Math.floor(Math.random()*L.length); if(L[i]&&!L[i].frozen&&!VOWELS.includes(L[i].ch)){L[i]={t:'L',ch:pick('AAEEEIIOOU'),frozen:false,sale:sale()};v++;}}
+  const og=S.shop.G; const G=S.round<2?null:(og&&og.frozen?og:{t:'G',id:pick(GEM_IDS),frozen:false,sale:sale()});
+  S.shop={L,P:Pp,G};
 }
-function newRun(starter){
-  S={seed:(Math.random()*1e9)|0,round:1,lives:START_LIVES,trophies:0,gold:INCOME,model:{grid:emptyGrid(),pieces:[]},
-     bench:Array(BENCH).fill(null),shop:{L:[],P:[]},history:[],best:null,starter};
-  const c0=Math.floor((COLS-starter.length)/2); for(let i=0;i<starter.length;i++) S.model.grid[3][c0+i]={ch:starter[i]};
+function newRun(writer,starter){
+  S={v:2,seed:(Math.random()*1e9)|0,round:1,lives:START_LIVES,trophies:0,gold:INCOME,model:{grid:emptyGrid(),pieces:[]},
+     gw:START_W,gh:START_H,expands:0,rerolls:0,writer,rules:[],ruleOffer:null,ruleRerolled:false,gemWords:[],
+     bench:Array(BENCH).fill(null),shop:{L:[],P:[],G:null},history:[],best:null,starter,needsAdvance:false,recipeMsg:null};
+  const c0=Math.floor((S.gw-starter.length)/2); for(let i=0;i<starter.length;i++) S.model.grid[2][c0+i]={ch:starter[i]};
   rollShop(); STATS.runs++; saveStats(); save(); dirty=true; screen='shop';
 }
+function offerRules(){const own=new Set(S.rules); const c=RULES.filter(r=>!own.has(r.id)); const out=[]; while(out.length<3&&c.length) out.push(c.splice(Math.random()*c.length|0,1)[0].id); return out;}
+function takeRule(id){S.rules.push(id); if(id==='rich') S.gold=Math.min(GOLD_CAP,S.gold+6); S.ruleOffer=null; dirty=true; save(); snd(660,.12,'triangle',.06); flash(RULE[id].n+' is yours');}
 function endTurn(){
+  if(S.ruleOffer) return;
+  // long words earn gems
+  for(const w of buildFighter(playerModel()).words) if(w.cells.length>=7&&!S.gemWords.includes(w.text)){S.gemWords.push(w.text); const i=firstEmptyBench(); const g={t:'G',id:pick(GEM_IDS)}; if(i>=0){S.bench[i]=g; flash(`${w.text} earned a ${GEMS[g.id].n}!`);}}
   const opp=genOpponent(S.round,S.seed*7919+S.round*104729);
-  P=buildFighter(S.model); E=buildFighter(opp);
-  P.ox=60;P.oy=118;P.cs=46; E.ox=926;E.oy=118;E.cs=46;
-  startFight(); screen='battle'; snd(220,.15,'square',.05,2);
+  P=buildFighter(playerModel()); E=buildFighter(opp); layoutBattle();
+  startFight(S.round); screen='battle'; snd(220,.15,'square',.05,2);
 }
+function layoutBattle(){for(const [f,x] of [[P,40],[E,930]]){f.cs=Math.floor(Math.min(44,430/f.gw,300/f.gh)); f.ox=x+(430-f.gw*f.cs)/2; f.oy=196;}}
 function finishFight(){
   const w=fight.win; S.history.push(w);
   if(w>0){S.trophies++; snd(523,.12,'triangle',.07); setTimeout(()=>snd(659,.12,'triangle',.07),110); setTimeout(()=>snd(784,.2,'triangle',.07),220);}
-  else if(w<0){S.lives--; snd(196,.35,'sawtooth',.06,.5);}
-  for(const wd of P.words) if(!S.best||wd.dealt>S.best.dealt) S.best={text:wd.text,dealt:Math.round(wd.dealt)};
+  else if(w<0){S.lives-=S.round>=9?2:1; S.lives=Math.max(0,S.lives); snd(196,.35,'sawtooth',.06,.5);}
+  for(const wd of P.words){const t=wd.rec.dmg+wd.rec.burn+wd.rec.poison+wd.rec.heal+wd.rec.shield; if(!S.best||t>S.best.total) S.best={text:wd.text,total:Math.round(t)};}
   STATS.best=Math.max(STATS.best,S.trophies); saveStats();
-  S.needsAdvance=true; screen='result'; save();   // saved now, so closing the tab can't undo a loss
+  S.needsAdvance=true; screen='result'; save();
 }
 function continueRun(){
   S.needsAdvance=false;
   if(S.trophies>=WIN_TROPHIES){STATS.victories++; saveStats(); clearSave(); screen='victory'; return;}
   if(S.lives<=0){clearSave(); screen='gameover'; return;}
-  S.round++; S.gold=Math.min(GOLD_CAP,S.gold+INCOME); rollShop(); save(); dirty=true; screen='shop';
+  S.gold=Math.min(GOLD_CAP,S.gold+incomeNext()); S.round++; S.rerolls=0;
+  const rec=pendingRecipes(S.model.pieces); const made=[];
+  for(const {a,b,result} of rec){const keep=PIECE[result].shape===PIECE[a.id].shape?a:b, gone=keep===a?b:a;
+    keep.id=result; keep.lvl=Math.max(a.lvl,b.lvl); S.model.pieces.splice(S.model.pieces.indexOf(gone),1); made.push(PIECE[result].name);}
+  if(made.length) flash('Recipe: made '+made.join(', ')+'!');
+  rollShop();
+  if(RULE_ROUNDS.includes(S.round)){S.ruleOffer=offerRules(); S.ruleRerolled=false;}
+  save(); dirty=true; screen='shop';
 }
-function reroll(){if(S.gold<REROLL){flash('Not enough gold');return;} S.gold-=REROLL; rollShop(); snd(600,.06,'square',.04,1.5); save();}
-const sellValue=it=>it.t==='L'?1:Math.max(1,Math.floor(PIECE[it.id].cost*(2**(it.lvl-1))/2));
+function reroll(){const c=rerollCost(); if(S.gold<c){flash('Not enough gold');return;} S.gold-=c; S.rerolls++; rollShop(); snd(600,.06,'square',.04,1.5); save();}
+function expand(){if(!canExpand()) return; const c=expandCost(); if(S.gold<c){flash('Not enough gold');return;}
+  S.gold-=c; S.expands++; if((S.expands%2===1&&S.gw<MAXC)||S.gh>=MAXR) S.gw++; else S.gh++; snd(500,.1,'triangle',.05,1.6); dirty=true; save();}
+const sellValue=it=>it.t==='L'?1+(it.gem?1:0):it.t==='G'?1:Math.max(1,Math.floor(PIECE[it.id].cost*(2**(it.lvl-1))/2));
 const firstEmptyBench=()=>S.bench.findIndex(x=>!x);
-function flash(t){msg={t,until:performance.now()+1600};}
+function flash(t){msg={t,until:performance.now()+2200};}
 
 // ---------- sound ----------
-let AC=null;
+let AC=null, lastSnd=0;
 function snd(f,d=.08,type='square',v=.05,slide=0){
   if(muted||skipping||typeof AudioContext==='undefined') return;
   try{AC=AC||new AudioContext(); const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime; o.type=type; o.frequency.setValueAtTime(f,t);
@@ -347,54 +503,74 @@ function snd(f,d=.08,type='square',v=.05,slide=0){
     g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(.0001,t+d); o.connect(g).connect(AC.destination); o.start(t); o.stop(t+d+.02);}catch(e){}
 }
 
+// ---------- text helpers for stats ----------
+function fxSummary(st){
+  const m=st.m,T=st.tm,out=[];
+  for(const [k,a,b] of st.fx){
+    if(k==='dmg') out.push(`${Math.round(a*m)} dmg`); else if(k==='hits') out.push(`${a}x${r1(b*m)} dmg`);
+    else if(k==='exec') out.push(`${Math.round(a*m)} dmg`); else if(k==='burn') out.push(`${r1(a*m)} burn`);
+    else if(k==='poison') out.push(`${r1(a*m)} poison`); else if(k==='shield') out.push(`${Math.round(a*m)} shield`);
+    else if(k==='thorns') out.push(`+${r1(a*m)} thorns`); else if(k==='heal') out.push(`heal ${Math.round(a*m)}`);
+    else if(k==='cleanse') out.push(`cleanse ${r1(a*m)}`); else if(k==='regen') out.push(`+${r1(a*m)} regen`);
+    else if(k==='joy') out.push(`heal/shield ${Math.round(a*m)}`); else if(k==='slow') out.push(`slow ${r1(a*T)}s`);
+    else if(k==='slow2') out.push(`slow 2 words ${r1(a*T)}s`); else if(k==='freeze') out.push(`freeze ${r1(a*T)}s`);
+    else if(k==='chargeLinks') out.push(`charge links ${r1(a*T)}s`); else if(k==='hasteLinks') out.push(`haste links ${r1(a*T)}s`);
+    else if(k==='echo') out.push('fire a linked word'); else if(k==='chargeSchool') out.push(`charge Flame ${r1(a*T)}s`);
+    else if(k==='chargeAll') out.push(`charge all ${r1(a*T)}s`);}
+  if(st.burnF) out.push(`+${r1(st.burnF)} burn`); if(st.poisF) out.push(`+${r1(st.poisF)} poison`);
+  if(st.healF) out.push(`+${r1(st.healF)} heal`); if(st.shieldF) out.push(`+${r1(st.shieldF)} shield`);
+  return out.join(', ');
+}
+
 // ---------- self test ----------
 function selfTest(){
   const out=[]; const t0=performance.now();
-  for(const r of [1,3,5,8,12]){const res={w:0,l:0,d:0}; let letters=0,words=0,len=0;
-    for(let i=0;i<8;i++){const a=genOpponent(r,i*13+r), b=genOpponent(r,i*17+r*3+1);
-      P=buildFighter(a); E=buildFighter(b); letters+=P.cells.size; words+=P.words.length; startFight();
-      let n=0; while(!fight.done&&n<8000){step(1/30);n++;} len+=fight.endT; res[fight.win>0?'w':fight.win<0?'l':'d']++;
-      for(const bb of [P,E]) for(const c of bb.cells.values()) if(!isFinite(c.hp)) out.push('NaN hp!');}
-    out.push(`round ${r}: letters ${(letters/8).toFixed(1)} words ${(words/8).toFixed(1)} fight ${(len/8).toFixed(1)}s  ${JSON.stringify(res)}`);}
+  for(const r of [1,3,5,8,12]){const res={w:0,l:0,d:0}; let words=0,len=0,storm=0; const cat={hit:0,burn:0,poison:0,thorns:0,storm:0};
+    for(let i=0;i<10;i++){const a=genOpponent(r,i*13+r), b=genOpponent(r,i*17+r*3+1);
+      P=buildFighter(a); E=buildFighter(b); words+=P.words.length; startFight(r); skipping=true;
+      let n=0; while(!fight.done&&n<8000){step(1/30);n++;} skipping=false; len+=fight.endT; if(fight.endT>STORM) storm++;
+      res[fight.win>0?'w':fight.win<0?'l':'d']++; for(const k in cat) cat[k]+=SP.inc[k]+SE.inc[k];
+      if(!isFinite(SP.hp)||!isFinite(SE.hp)) out.push('NaN hp!');}
+    const tot=Object.values(cat).reduce((x,y)=>x+y,0)||1;
+    out.push(`round ${r}: hp ${hpFor(r)} words ${(words/10).toFixed(1)} fight ${(len/10).toFixed(1)}s storm ${storm}/10 `+Object.entries(cat).map(([k,v])=>k+' '+pct(v/tot)).join(' '));}
   out.push('time '+Math.round(performance.now()-t0)+'ms'); P=E=fight=null; return out.join('\n');
 }
 
 // ---------- drawing ----------
-let dirty=true, PF=null;      // PF = player's fighter preview in the shop
-let cv,ctx,W=0,H=0,SC=1,OX=0,OY=0,buttons=[],mx=0,my=0,drag=null,down=null,hoverInfo=null;
+let dirty=true, PF=null;
+let cv,ctx,W=0,H=0,SC=1,OX=0,OY=0,buttons=[],mx=0,my=0,drag=null;
 const fighting=()=>screen==='battle'||screen==='result';
 function rr(x,y,w,h,r,fill,stroke,lw=2){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();}}
 function txt(s,x,y,font,col,align='left',base='middle'){ctx.font=font;ctx.fillStyle=col;ctx.textAlign=align;ctx.textBaseline=base;ctx.fillText(s,x,y);}
 const inside=(r,x=mx,y=my)=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;
+function shade(hex,amt){const n=parseInt(hex.slice(1),16);const f=v=>clamp(v+amt,0,255);return '#'+((f(n>>16)<<16)|(f((n>>8)&255)<<8)|f(n&255)).toString(16).padStart(6,'0');}
 function btn(x,y,w,h,label,on,bg='#45424f',fg='#f3ead7',font='bold 17px Georgia',enabled=true){
   const hov=enabled&&inside({x,y,w,h}); if(enabled) buttons.push({x,y,w,h,on});
   rr(x,y,w,h,10,enabled?(hov?shade(bg,18):bg):'#2c2a33','#00000070'); txt(label,x+w/2,y+h/2,font,enabled?fg:'#77727f','center');}
-function shade(hex,amt){const n=parseInt(hex.slice(1),16);const f=v=>clamp(v+amt,0,255);return '#'+((f(n>>16)<<16)|(f((n>>8)&255)<<8)|f(n&255)).toString(16).padStart(6,'0');}
-function wrap(s,maxW,font){ctx.font=font;const out=[];let line='';for(const w of s.split(' ')){const t=line?line+' '+w:w;if(ctx.measureText(t).width>maxW&&line){out.push(line);line=w;}else line=t;}if(line)out.push(line);return out;}
+function wrap(s,maxW,font){ctx.font=font;const out=[];let line='';for(const w of String(s).split(' ')){const t=line?line+' '+w:w;if(ctx.measureText(t).width>maxW&&line){out.push(line);line=w;}else line=t;}if(line)out.push(line);return out;}
+function gemIcon(x,y,s,id){const c=GEMS[id].col; ctx.fillStyle=c; ctx.strokeStyle='#000'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(x,y-s); ctx.lineTo(x+s*.8,y); ctx.lineTo(x,y+s); ctx.lineTo(x-s*.8,y); ctx.closePath(); ctx.fill(); ctx.stroke();}
 function tile(x,y,s,ch,o={}){
   const p=Math.max(2,s*.06), z=s-2*p;
   ctx.globalAlpha=o.fade?.45:1;
-  rr(x+p,y+p,z,z,s*.14,o.dead?'#45414d':(o.bg||'#ead9b5'),o.hl?'#ffffff':'#00000070',o.hl?3:2);
-  if(o.flash>0&&!o.dead) rr(x+p,y+p,z,z,s*.14,'rgba(255,255,255,'+Math.min(.8,o.flash*6)+')');
+  rr(x+p,y+p,z,z,s*.14,o.bg||'#ead9b5',o.hl?'#ffffff':o.glow?'#fff6c0':'#00000070',o.hl||o.glow?3:2);
+  if(o.glow) rr(x+p,y+p,z,z,s*.14,'rgba(255,250,200,'+Math.min(.6,o.glow*2)+')');
+  ctx.fillStyle=SCHOOLS[schoolOf(ch)].col; ctx.beginPath(); ctx.moveTo(x+p+1,y+p+1); ctx.lineTo(x+p+s*.32,y+p+1); ctx.lineTo(x+p+1,y+p+s*.32); ctx.closePath(); ctx.fill();
   ctx.font='bold '+Math.round(s*.56)+'px Georgia'; ctx.textAlign='center'; ctx.textBaseline='middle';
-  const lx=x+s/2, ly=y+s/2-(o.hp!=null?s*.05:0)+1;
-  if(o.dead){ctx.fillStyle='#7d7888';ctx.fillText(ch,lx,ly);ctx.strokeStyle='#26232c';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+p+5,y+p+5);ctx.lineTo(x+s-p-5,y+s-p-5);ctx.stroke();ctx.globalAlpha=1;return;}
+  const lx=x+s/2, ly=y+s/2+1;
   if(o.bg){ctx.lineWidth=Math.max(3,s*.08);ctx.strokeStyle='#1b1322';ctx.strokeText(ch,lx,ly);ctx.fillStyle='#fff';} else ctx.fillStyle='#2b2018';
   ctx.fillText(ch,lx,ly);
-  if(o.price!=null) txt(o.price+'g',x+s-p-4,y+s-p-3,'bold '+Math.round(s*.2)+'px Georgia','#7a5a10','right','bottom');
-  if(o.bad){ctx.strokeStyle='#e5523a';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x+p+6,y+s-p-5);ctx.lineTo(x+s-p-6,y+s-p-5);ctx.stroke();}
-  if(o.hp!=null){const bw=z-8,f=o.hp/o.max; rr(x+p+4,y+s-p-8,bw,5,2,'#00000088'); if(f>0) rr(x+p+4,y+s-p-8,Math.max(2,bw*f),5,2,f>.5?'#58d26a':f>.25?'#e5b43a':'#e5523a');
-    if(o.shield>0) rr(x+p+4,y+s-p-12,Math.min(bw,bw*o.shield/o.max),3,1,'#9fd8ff');
-    if(o.poison){ctx.fillStyle='#7cff5a';ctx.beginPath();ctx.arc(x+p+7,y+p+7,3.5,0,7);ctx.fill();}}
+  if(o.gem) gemIcon(x+s-p-s*.16,y+s-p-s*.18,s*.13,o.gem);
+  if(o.bad){ctx.strokeStyle='#e5523a';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x+p+6,y+s-p-4);ctx.lineTo(x+s-p-6,y+s-p-4);ctx.stroke();}
+  if(o.cross){ctx.fillStyle='#ffffffd0';ctx.beginPath();ctx.arc(x+s-p-6,y+p+6,3,0,7);ctx.fill();}
   ctx.globalAlpha=1;
 }
 function mini(shape,color,x,y,s){for(const [r,c] of shape) rr(x+c*s,y+r*s,s-2,s-2,3,color,'#00000090',1);}
 function stars(n,x,y,size=11){txt('★'.repeat(n),x,y,'bold '+size+'px Georgia','#ffe066','left','top');}
-function gridBg(ox,oy,cs,hlCells){
-  rr(ox-8,oy-8,COLS*cs+16,ROWS*cs+16,12,'#2f2d37','#45424f');
+function gridBg(ox,oy,cs,gw,gh){
+  rr(ox-8,oy-8,gw*cs+16,gh*cs+16,12,'#2f2d37','#45424f');
   ctx.strokeStyle='#3b3944';ctx.lineWidth=1;
-  for(let r=0;r<=ROWS;r++){ctx.beginPath();ctx.moveTo(ox,oy+r*cs);ctx.lineTo(ox+COLS*cs,oy+r*cs);ctx.stroke();}
-  for(let c=0;c<=COLS;c++){ctx.beginPath();ctx.moveTo(ox+c*cs,oy);ctx.lineTo(ox+c*cs,oy+ROWS*cs);ctx.stroke();}
+  for(let r=0;r<=gh;r++){ctx.beginPath();ctx.moveTo(ox,oy+r*cs);ctx.lineTo(ox+gw*cs,oy+r*cs);ctx.stroke();}
+  for(let c=0;c<=gw;c++){ctx.beginPath();ctx.moveTo(ox+c*cs,oy);ctx.lineTo(ox+c*cs,oy+gh*cs);ctx.stroke();}
 }
 function pieceOutlines(ox,oy,cs,pieces){
   for(const p of pieces){const cl=pieceCells(p), set=new Set(cl.map(([r,c])=>r+','+c));
@@ -405,140 +581,170 @@ function pieceOutlines(ox,oy,cs,pieces){
       if(!set.has(r+','+(c-1))){ctx.moveTo(x+1,y+1);ctx.lineTo(x+1,y+cs-1);}
       if(!set.has(r+','+(c+1))){ctx.moveTo(x+cs-1,y+1);ctx.lineTo(x+cs-1,y+cs-1);}}
     ctx.stroke();
-    if(p.lvl>1){const [r,c]=cl[0]; stars(p.lvl-1,ox+c*cs+4,oy+r*cs+2,Math.round(cs*.2));}}
+    if(p.lvl>1){const [r,c]=cl[0]; stars(p.lvl-1,ox+c*cs+4,oy+r*cs+cs*.32,Math.round(cs*.2));}}
 }
 
 // --- shop layout (logical 1400x820) ---
-const BX=40,BY=82,BCS=56;
-const LSLOT=i=>({x:40+i*80,y:512,w:72,h:100}), PSLOT=i=>({x:612+i*150,y:512,w:140,h:100});
+function geom(){const cs=Math.floor(Math.min(56,504/S.gw,392/S.gh)); return {cs,x:40+(504-S.gw*cs)/2,y:82+(392-S.gh*cs)/2};}
+const LSLOT=i=>({x:40+i*80,y:512,w:72,h:100}), PSLOT=i=>({x:606+i*126,y:512,w:118,h:100}), GSLOT={x:988,y:512,w:80,h:100};
 const LOCK=r=>({x:r.x+r.w-22,y:r.y+3,w:19,h:19});
-const BSLOT=i=>({x:40+i*112,y:650,w:104,h:110});
-const SELL={x:948,y:650,w:150,h:110}, REROLLB={x:1072,y:512,w:140,h:100}, ENDB={x:1118,y:650,w:242,h:110};
-function boardCell(x,y){const c=Math.floor((x-BX)/BCS), r=Math.floor((y-BY)/BCS); return inB(r,c)?{r,c}:null;}
+const BSLOT=i=>({x:40+i*104,y:650,w:96,h:110});
+const EXPB={x:880,y:650,w:110,h:110}, SELL={x:1000,y:650,w:110,h:110}, REROLLB={x:1080,y:512,w:134,h:100}, ENDB={x:1124,y:650,w:236,h:110};
+function boardCell(x,y){const G=geom(); const c=Math.floor((x-G.x)/G.cs), r=Math.floor((y-G.y)/G.cs); return (r>=0&&c>=0&&r<S.gh&&c<S.gw)?{r,c}:null;}
 
 function drawTop(){
   rr(0,0,LW,58,0,'#16151b');
   txt('Round '+S.round,24,29,'bold 22px Georgia','#f3ead7');
   for(let i=0;i<START_LIVES;i++) txt('♥',150+i*24,30,'bold 22px Georgia',i<S.lives?'#ff6b6b':'#3d3a44');
   txt('Trophies '+S.trophies+'/'+WIN_TROPHIES,300,29,'bold 19px Georgia','#ffd75e');
-  if(screen==='shop') txt('Gold '+S.gold,480,29,'bold 19px Georgia','#ffd75e');
+  const wr=WRITERS[S.writer]; txt(wr.n,470,29,'bold 18px Georgia',wr.col);
+  let x=590; for(const id of S.rules){ctx.font='bold 13px Georgia'; const w=ctx.measureText(RULE[id].n).width+16; rr(x,17,w,24,8,'#2f2c38','#6a6280',1); txt(RULE[id].n,x+w/2,29,'bold 13px Georgia','#d8c8ff','center'); x+=w+6;}
   if(screen==='shop') btn(LW-118,10,100,38,'Menu',()=>{save();screen='menu';},'#3b3946','#f3ead7','bold 15px Georgia');
   btn(LW-226,10,100,38,muted?'Sound off':'Sound on',()=>{muted=!muted;saveSettings();},'#3b3946','#f3ead7','bold 14px Georgia');
   btn(LW-304,10,70,38,'Help',()=>{howto=true;},'#3b3946','#f3ead7','bold 15px Georgia');
 }
 function drawShop(){
-  if(dirty){PF=buildFighter(S.model); dirty=false;}
+  if(dirty){PF=buildFighter(playerModel()); dirty=false;}
   drawTop();
-  const g=S.model.grid;
-  gridBg(BX,BY,BCS);
-  // drop highlight
-  const hc=drag&&drag.item.t==='L'?boardCell(mx,my):null;
-  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){const L=g[r][c];
-    if(hc&&hc.r===r&&hc.c===c) rr(BX+c*BCS+2,BY+r*BCS+2,BCS-4,BCS-4,8,null,'#ffffffaa',2);
-    if(!L) continue; const p=pieceAt(S.model.pieces,r,c), fighting=PF.cells.has(r+','+c);
+  const g=S.model.grid, G=geom();
+  rr(32,74,520,408,12,'#26242c');
+  gridBg(G.x,G.y,G.cs,S.gw,S.gh);
+  const hc=drag&&(drag.item.t==='L'||drag.item.t==='G')?boardCell(mx,my):null;
+  for(let r=0;r<S.gh;r++) for(let c=0;c<S.gw;c++){const L=g[r][c];
+    if(hc&&hc.r===r&&hc.c===c) rr(G.x+c*G.cs+2,G.y+r*G.cs+2,G.cs-4,G.cs-4,8,null,'#ffffffaa',2);
+    if(!L) continue; const p=pieceAt(S.model.pieces,r,c), cl=PF.cells.get(r+','+c);
     const bad=PF.runs.some(run=>!run.valid&&run.cells.some(([a,b])=>a===r&&b===c));
-    tile(BX+c*BCS,BY+r*BCS,BCS,L.ch,{bg:p?PIECE[p.id].color:null,fade:!fighting,bad});}
-  pieceOutlines(BX,BY,BCS,S.model.pieces);
+    const cross=cl&&PF.words.filter(w=>w.cells.includes(cl)).length>1;
+    tile(G.x+c*G.cs,G.y+r*G.cs,G.cs,L.ch,{bg:p?PIECE[p.id].color:null,fade:!cl,bad,gem:L.gem,cross});}
+  pieceOutlines(G.x,G.y,G.cs,S.model.pieces);
+  const rec=pendingRecipes(S.model.pieces);
+  for(const {a,b} of rec){let best=null,bd=1e9; for(const [r,c] of pieceCells(a)) for(const [x,y] of pieceCells(b)){const d=Math.abs(r-x)+Math.abs(c-y); if(d<bd){bd=d;best=[r,c,x,y];}}
+    const [r,c,x,y]=best; ctx.strokeStyle='#ffe066'; ctx.lineWidth=5; ctx.setLineDash([6,4]); ctx.beginPath(); ctx.moveTo(G.x+(c+.5)*G.cs,G.y+(r+.5)*G.cs); ctx.lineTo(G.x+(y+.5)*G.cs,G.y+(x+.5)*G.cs); ctx.stroke(); ctx.setLineDash([]);}
   if(drag&&drag.item.t==='P') ghostPiece();
-  txt('Your crossword',BX,BY-22+4,'bold 15px Georgia','#cfc6b3','left','middle');
+  txt(`Your crossword  ${S.gw}x${S.gh}`,40,66,'bold 14px Georgia','#cfc6b3','left','middle');
   // word panel
-  const wp={x:566,y:76,w:400,h:404}; rr(wp.x,wp.y,wp.w,wp.h,12,'#24222b','#3a3744');
+  const wp={x:566,y:76,w:404,h:404}; rr(wp.x,wp.y,wp.w,wp.h,12,'#24222b','#3a3744');
   txt('Your words',wp.x+16,wp.y+20,'bold 17px Georgia','#f3ead7');
-  const fl=PF.cells.size; let total=0; for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(g[r][c]) total++;
-  txt(`${fl} of ${total} letters fight`,wp.x+wp.w-16,wp.y+20,'14px Georgia',fl<total?'#e5a13a':'#9fe0a8','right');
-  const runs=[...PF.runs].sort((a,b)=>b.valid-a.valid); let y=wp.y+46;
-  if(!runs.length) wrap('Drag letters from the shop onto the grid. Every word across or down must be a real Scrabble word. Only letters in real words fight.',wp.w-32,'14px Georgia').forEach(l=>{txt(l,wp.x+16,y,'14px Georgia','#b9b1a0');y+=20;});
-  for(const run of runs){ if(y>wp.y+wp.h-14) {txt('...',wp.x+16,y,'14px Georgia','#888');break;}
-    if(!run.valid){txt(run.text,wp.x+16,y,'bold 15px Georgia','#e5523a'); txt('not a word',wp.x+130,y,'14px Georgia','#c07060'); y+=22; continue;}
+  const fl=PF.cells.size; let total=0; for(let r=0;r<MAXR;r++) for(let c=0;c<MAXC;c++) if(g[r][c]) total++;
+  txt(`${fl} of ${total} letters used`,wp.x+wp.w-16,wp.y+20,'14px Georgia',fl<total?'#e5a13a':'#9fe0a8','right');
+  let y=wp.y+44;
+  for(const {a,b,result} of rec){txt(`${PIECE[a.id].name} + ${PIECE[b.id].name} become ${PIECE[result].name} next round`,wp.x+16,y,'bold 13px Georgia','#ffe066'); y+=20;}
+  const runs=[...PF.runs].sort((a,b)=>b.valid-a.valid);
+  if(!runs.length) wrap('Drag letters from the shop onto the grid. Every word across and down must be a real Scrabble word. The first letter picks what a word does. Words that cross are linked and help each other.',wp.w-32,'14px Georgia').forEach(l=>{txt(l,wp.x+16,y,'14px Georgia','#b9b1a0');y+=20;});
+  for(const run of runs){ if(y>wp.y+wp.h-30){txt('...',wp.x+16,y,'14px Georgia','#888');break;}
+    if(!run.valid){txt(run.text,wp.x+16,y,'bold 15px Georgia','#e5523a'); txt('not a word',wp.x+120,y,'13px Georgia','#c07060'); y+=22; continue;}
     const w=PF.words.find(x=>x.text===run.text&&x.cells[0].r===run.cells[0][0]&&x.cells[0].c===run.cells[0][1]), st=w.st;
-    txt(run.text,wp.x+16,y,'bold 15px Georgia',wcol(run.text[0]));
-    txt(`${st.W.n}  ${Math.round(st.dmg)} ${st.W.k==='heal'?'heal':'dmg'} / ${st.cd.toFixed(1)}s`,wp.x+130,y,'14px Georgia','#e8dfcc');
+    txt(run.text,wp.x+16,y,'bold 15px Georgia',SCHOOLS[w.school].col);
+    txt(`${st.L.n} every ${st.cd.toFixed(1)}s`+(w.links.length?`  · ${w.links.length} link${w.links.length>1?'s':''}`:''),wp.x+120,y,'13px Georgia','#e8dfcc');
     let px=wp.x+wp.w-16; for(const id of st.pieces.slice().reverse()){rr(px-12,y-6,12,12,3,PIECE[id].color,'#000',1);px-=16;}
-    y+=22;}
-  // detail panel
-  const dp={x:986,y:76,w:374,h:404}; rr(dp.x,dp.y,dp.w,dp.h,12,'#24222b','#3a3744'); drawDetail(dp);
-  // shop
-  txt('Shop',40,494,'bold 16px Georgia','#cfc6b3'); txt('Click to buy, or drag onto the grid. The lock keeps an item for next round.',100,494,'13px Georgia','#8f887c');
+    y+=17; for(const l of wrap(fxSummary(st),wp.w-130,'12px Georgia')){txt(l,wp.x+120,y,'12px Georgia','#a9a196'); y+=15;} y+=6;}
+  const dp={x:984,y:76,w:376,h:404}; rr(dp.x,dp.y,dp.w,dp.h,12,'#24222b','#3a3744'); drawDetail(dp);
+  // shop row
+  txt('Shop',40,494,'bold 16px Georgia','#cfc6b3'); txt('Click to buy, or drag onto the grid. The lock keeps an item for next round.',96,494,'13px Georgia','#8f887c');
+  const priceTxt=(it,x,y,align)=>{const p=priceOf(it); txt((it.sale?'SALE ':'')+p+' gold',x,y,'bold 13px Georgia',S.gold>=p?(it.sale?'#7fe08a':'#ffd75e'):'#7d7462',align);};
   S.shop.L.forEach((it,i)=>{const r=LSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#2a2832',it&&it.frozen?'#7fd0ff':'#3a3744');
     if(!it||(drag&&drag.src==='shopL'&&drag.idx===i)) return;
-    tile(r.x+8,r.y+10,56,it.ch,{}); txt(letterCost(it.ch)+' gold',r.x+r.w/2,r.y+r.h-14,'bold 13px Georgia',S.gold>=letterCost(it.ch)?'#ffd75e':'#7d7462','center');
-    lockIcon(LOCK(r),it.frozen);});
+    tile(r.x+8,r.y+10,56,it.ch,{}); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen);});
   for(let i=S.shop.L.length;i<7;i++){const r=LSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#201f26'); txt('Round '+(i===5?4:7),r.x+r.w/2,r.y+r.h/2,'12px Georgia','#5c5866','center');}
   S.shop.P.forEach((it,i)=>{const r=PSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#2a2832',it&&it.frozen?'#7fd0ff':'#3a3744');
     if(!it||(drag&&drag.src==='shopP'&&drag.idx===i)) return; const d=PIECE[it.id];
-    mini(SH[d.shape],d.color,r.x+10,r.y+12,15); txt(d.name,r.x+r.w-28,r.y+16,'bold 16px Georgia',d.color,'right');
-    txt('Tier '+d.tier,r.x+r.w-28,r.y+36,'12px Georgia','#8f887c','right');
-    txt(d.cost+' gold',r.x+r.w-10,r.y+r.h-14,'bold 13px Georgia',S.gold>=d.cost?'#ffd75e':'#7d7462','right');
-    lockIcon(LOCK(r),it.frozen);});
+    mini(SH[d.shape],d.color,r.x+8,r.y+30,13); txt(d.name,r.x+8,r.y+14,'bold 14px Georgia',d.color,'left');
+    txt(d.writer?WRITERS[d.writer].n:'Tier '+d.tier,r.x+r.w-8,r.y+44,'11px Georgia',d.writer?WRITERS[d.writer].col:'#8f887c','right');
+    priceTxt(it,r.x+r.w-8,r.y+r.h-13,'right'); lockIcon(LOCK(r),it.frozen);});
   for(let i=S.shop.P.length;i<3;i++){const r=PSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#201f26'); txt('Round 5',r.x+r.w/2,r.y+r.h/2,'12px Georgia','#5c5866','center');}
-  btn(REROLLB.x,REROLLB.y,REROLLB.w,REROLLB.h,'Reroll  '+REROLL+'g',reroll,'#45424f','#f3ead7','bold 17px Georgia',S.gold>=REROLL);
-  rr(1226,512,134,100,10,'#2a2832','#6b5a20'); txt(String(S.gold),1293,548,'bold 38px Georgia','#ffd75e','center'); txt('gold  (+'+INCOME+' next)',1293,590,'12px Georgia','#b39b55','center');
+  {const r=GSLOT, it=S.shop.G; rr(r.x,r.y,r.w,r.h,10,it?'#2a2832':'#201f26',it&&it.frozen?'#7fd0ff':'#3a3744');
+    if(!it) txt('Gems: R2',r.x+r.w/2,r.y+r.h/2,'12px Georgia','#5c5866','center');
+    else if(!(drag&&drag.src==='shopG')){gemIcon(r.x+r.w/2,r.y+40,16,it.id); txt(GEMS[it.id].n,r.x+r.w/2,r.y+66,'bold 12px Georgia',GEMS[it.id].col,'center'); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen);}}
+  btn(REROLLB.x,REROLLB.y,REROLLB.w,REROLLB.h,'Reroll  '+rerollCost()+'g',reroll,'#45424f','#f3ead7','bold 17px Georgia',S.gold>=rerollCost());
+  rr(1226,512,134,100,10,'#2a2832','#6b5a20'); txt(String(S.gold),1293,546,'bold 36px Georgia','#ffd75e','center');
+  txt(`next +${incomeNext()}`,1293,580,'12px Georgia','#b39b55','center'); txt(`(${INCOME} + ${interest()} interest)`,1293,596,'11px Georgia','#8f7f45','center');
   // bench
-  txt('Bench',40,632,'bold 16px Georgia','#cfc6b3'); txt('Drop a piece on a matching piece of the same level to upgrade it (max 3 stars).',104,632,'13px Georgia','#8f887c');
+  txt('Bench',40,632,'bold 16px Georgia','#cfc6b3'); txt('Drop a piece on the same piece with the same stars to upgrade it. Touching recipe pieces combine next round.',100,632,'13px Georgia','#8f887c');
   S.bench.forEach((it,i)=>{const r=BSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#26242e',drag&&inside(r)?'#ffffffaa':'#3a3744');
     if(!it) return;
-    if(it.t==='L') tile(r.x+20,r.y+20,64,it.ch,{});
-    else {const d=PIECE[it.id]; const s=it.shape, cols=Math.max(...s.map(p=>p[1]))+1, rows=Math.max(...s.map(p=>p[0]))+1, k=Math.min(20,80/Math.max(cols,rows));
+    if(it.t==='L') tile(r.x+18,r.y+22,60,it.ch,{gem:it.gem});
+    else if(it.t==='G'){gemIcon(r.x+r.w/2,r.y+46,18,it.id); txt(GEMS[it.id].n,r.x+r.w/2,r.y+r.h-16,'bold 13px Georgia',GEMS[it.id].col,'center');}
+    else {const d=PIECE[it.id]; const s=it.shape, cols=Math.max(...s.map(p=>p[1]))+1, rows=Math.max(...s.map(p=>p[0]))+1, k=Math.min(18,76/Math.max(cols,rows));
       mini(s,d.color,r.x+(r.w-cols*k)/2,r.y+12+(66-rows*k)/2,k); txt(d.name,r.x+r.w/2,r.y+r.h-16,'bold 13px Georgia',d.color,'center'); if(it.lvl>1) stars(it.lvl-1,r.x+6,r.y+4);}});
-  rr(SELL.x,SELL.y,SELL.w,SELL.h,10,drag&&inside(SELL)&&drag.src!=='shopL'&&drag.src!=='shopP'?'#5a2f2f':'#2a2630','#8a4b4b');
+  if(canExpand()) btn(EXPB.x,EXPB.y,EXPB.w,EXPB.h,'',expand,'#3b4a3e','#fff','bold 15px Georgia',S.gold>=expandCost());
+  else rr(EXPB.x,EXPB.y,EXPB.w,EXPB.h,10,'#2c2a33');
+  txt('Bigger',EXPB.x+EXPB.w/2,EXPB.y+34,'bold 16px Georgia','#cfe8d0','center'); txt('grid',EXPB.x+EXPB.w/2,EXPB.y+54,'bold 16px Georgia','#cfe8d0','center');
+  txt(canExpand()?expandCost()+' gold':'max',EXPB.x+EXPB.w/2,EXPB.y+84,'bold 13px Georgia','#ffd75e','center');
+  rr(SELL.x,SELL.y,SELL.w,SELL.h,10,drag&&inside(SELL)&&!drag.src.startsWith('shop')?'#5a2f2f':'#2a2630','#8a4b4b');
   txt('Sell',SELL.x+SELL.w/2,SELL.y+40,'bold 18px Georgia','#e6a3a3','center');
   txt(drag&&!drag.src.startsWith('shop')?'+'+sellValue(drag.item)+' gold':'drag here',SELL.x+SELL.w/2,SELL.y+68,'13px Georgia','#c98b8b','center');
-  btn(ENDB.x,ENDB.y,ENDB.w,ENDB.h,'FIGHT',endTurn,'#b8452f','#fff','bold 30px Georgia');
-  txt('Right-click or R turns a piece, F flips it. Drag a piece off the grid to move it. Letters under a piece are locked. Enter = Fight.',40,790,'13px Georgia','#8f887c');
-  // dragged item
-  if(drag){ if(drag.item.t==='L') tile(mx-28,my-28,56,drag.item.ch,{hl:true});
+  btn(ENDB.x,ENDB.y,ENDB.w,ENDB.h,'FIGHT',endTurn,'#b8452f','#fff','bold 30px Georgia',!S.ruleOffer);
+  txt('Right-click or R turns a piece, F flips it. Drag a piece off to move it. Letters under a piece are locked. Drop gems on letters. Enter = Fight.',40,790,'13px Georgia','#8f887c');
+  if(drag){ if(drag.item.t==='L') tile(mx-28,my-28,56,drag.item.ch,{hl:true,gem:drag.item.gem});
+    else if(drag.item.t==='G') gemIcon(mx,my,16,drag.item.id);
     else if(!boardCell(mx,my)){const s=drag.item.shape[drag.gi]; for(const [a,b] of drag.item.shape) rr(mx+(b-s[1])*30-15,my+(a-s[0])*30-15,28,28,5,PIECE[drag.item.id].color+'d0','#000',1);}}
+  if(S.ruleOffer) drawRuleOffer();
+}
+function drawRuleOffer(){
+  buttons=buttons.filter(b=>b.y<58);
+  ctx.fillStyle='#000000b8'; ctx.fillRect(0,58,LW,LH-58);
+  txt('Choose a Rule',LW/2,150,'bold 40px Georgia','#f3ead7','center');
+  txt('Rules change how your crossword plays for the rest of the run.',LW/2,192,'17px Georgia','#b9b1a0','center');
+  S.ruleOffer.forEach((id,i)=>{const R=RULE[id], x=LW/2-465+i*320, y=240, r={x,y,w:290,h:280}, hov=inside(r);
+    rr(x,y,290,280,16,hov?'#3a3448':'#2c2836',hov?'#d8c8ff':'#5a5070'); buttons.push({...r,on:()=>takeRule(id)});
+    txt(R.n,x+145,y+50,'bold 24px Georgia','#d8c8ff','center');
+    wrap(R.d,240,'17px Georgia').forEach((l,k)=>txt(l,x+145,y+110+k*26,'17px Georgia','#e8dfcc','center'));});
+  btn(LW/2-90,560,180,46,S.ruleRerolled?'No rerolls left':'Reroll (free)',()=>{S.ruleOffer=offerRules();S.ruleRerolled=true;save();},'#45424f','#f3ead7','bold 16px Georgia',!S.ruleRerolled);
 }
 function lockIcon(r,on){rr(r.x,r.y,r.w,r.h,5,on?'#2b6b8f':'#33313b',on?'#9fd8ff':'#4a4753',1);
   ctx.strokeStyle=on?'#dff4ff':'#8f887c';ctx.lineWidth=2;ctx.beginPath();ctx.arc(r.x+r.w/2,r.y+8,4,Math.PI,0);ctx.stroke();
   ctx.fillStyle=on?'#dff4ff':'#8f887c';ctx.fillRect(r.x+r.w/2-5,r.y+8,10,7);}
 function ghostPiece(){
-  const it=drag.item, cell=boardCell(mx,my); if(!cell) return; const s=it.shape[drag.gi], r0=cell.r-s[0], c0=cell.c-s[1];
+  const it=drag.item, cell=boardCell(mx,my); if(!cell) return; const G=geom(), s=it.shape[drag.gi], r0=cell.r-s[0], c0=cell.c-s[1];
   const tp=pieceAt(S.model.pieces,cell.r,cell.c);
-  if(tp&&tp.id===it.id&&tp.lvl===it.lvl&&tp.lvl<3){for(const [a,b] of pieceCells(tp)) rr(BX+b*BCS+2,BY+a*BCS+2,BCS-4,BCS-4,8,null,'#ffe066',4); return;}
-  const ok=canPlaceOn(S.model.grid,S.model.pieces,it.shape,r0,c0), col=PIECE[it.id].color;
-  for(const [a,b] of cellsOf(it.shape,r0,c0)) if(inB(a,b)) rr(BX+b*BCS+3,BY+a*BCS+3,BCS-6,BCS-6,8,col+(ok?'a0':'40'),ok?'#ffffff':'#ff4040',3);
+  if(tp&&tp.id===it.id&&tp.lvl===it.lvl&&tp.lvl<3){for(const [a,b] of pieceCells(tp)) rr(G.x+b*G.cs+2,G.y+a*G.cs+2,G.cs-4,G.cs-4,8,null,'#ffe066',4); return;}
+  const ok=canPlaceOn(S.model.grid,S.model.pieces,it.shape,r0,c0,S.gw,S.gh), col=PIECE[it.id].color;
+  for(const [a,b] of cellsOf(it.shape,r0,c0)) if(a>=0&&b>=0&&a<S.gh&&b<S.gw) rr(G.x+b*G.cs+3,G.y+a*G.cs+3,G.cs-6,G.cs-6,8,col+(ok?'a0':'40'),ok?'#ffffff':'#ff4040',3);
 }
 function letterLines(ch){
-  const W=WEAPONS[ch], bo=BOOSTS[ch]||DEF_BOOST;
-  return [[ch,'bold 30px Georgia',wcol(ch)],['First letter: '+W.n,'bold 16px Georgia',wcol(ch)],[W.d,'14px Georgia','#e8dfcc'],
-    [`${W.dmg} ${W.k==='heal'?'heal':'damage'} every ${W.cd}s before boosts`,'13px Georgia','#b9b1a0'],
-    ['Other letters: '+bo.t,'bold 14px Georgia','#e8dfcc']];
+  const Ld=LETTERS[ch], sc=SCHOOLS[Ld.s];
+  return [[ch+'  '+sc.n,'bold 26px Georgia',sc.col],['Starts a word: '+Ld.n+' (every '+Ld.cd+'s)','bold 15px Georgia',sc.col],[Ld.d,'14px Georgia','#e8dfcc'],
+    ['Inside a word: '+sc.inner,'13px Georgia','#c9c1ae'],['Crossing: '+sc.pass,'13px Georgia','#c9c1ae']];
 }
-function wordLines(w){const st=w.st,L=[[`${w.text}: ${st.W.n}`,'bold 15px Georgia',wcol(w.text[0])],
-  [`${Math.round(st.dmg)} ${st.W.k==='heal'?'heal':'dmg'} every ${st.cd.toFixed(2)}s   length x${st.len.toFixed(2)}`,'13px Georgia','#e8dfcc']];
-  for(const l of st.lines) L.push(['  '+l,'13px Georgia','#b9b1a0']);
-  const extra=[]; if(st.crit) extra.push(Math.round(st.crit*100)+'% crit'); if(st.twin) extra.push(Math.round(st.twin*100)+'% twin'); if(st.leech) extra.push(Math.round(st.leech*100)+'% leech'); if(st.splash) extra.push('splash '+st.splash.toFixed(1));
-  if(extra.length) L.push(['  Pieces: '+extra.join(', '),'13px Georgia','#c9b6ff']); return L;}
+function wordLines(w){const st=w.st,L=[[`${w.text}: ${st.L.n}, every ${st.cd.toFixed(2)}s`,'bold 15px Georgia',SCHOOLS[w.school].col],
+  [fxSummary(st),'13px Georgia','#e8dfcc'],[`Power x${r1(st.m)} (length x${r1(st.lenF)})`,'12px Georgia','#a9a196']];
+  if(w.links.length) L.push(['Linked to '+w.links.map(x=>x.text).join(', '),'12px Georgia','#c9b6ff']);
+  if(st.pass) L.push([`Gives crossing words: ${r1(st.pass)} ${{flame:'Burn',venom:'Poison',ward:'Shield',bloom:'Heal'}[w.school]}`,'12px Georgia','#c9b6ff']);
+  const ex=[]; if(st.crit) ex.push(pct(st.crit)+' crit'); if(st.twin) ex.push(pct(st.twin)+' fire twice'); if(st.leech) ex.push(pct(st.leech)+' leech'); if(st.chargeX) ex.push('charges links '+r1(st.chargeX)+'s'); if(st.slowF) ex.push('slows '+r1(st.slowF)+'s');
+  if(ex.length) L.push(['Pieces: '+ex.join(', '),'12px Georgia','#c9b6ff']); return L;}
 function pieceLines(id,lvl){const d=PIECE[id];
-  return [[d.name+(lvl>1?'  '+'★'.repeat(lvl-1):''),'bold 22px Georgia',d.color],['Tier '+d.tier+'   costs '+d.cost+' gold','13px Georgia','#b9b1a0'],
-    [d.d(LV[lvl]),'14px Georgia','#e8dfcc'],[lvl<3?'Next level: '+d.d(LV[lvl+1]):'Max level','13px Georgia','#9a93a6'],
-    ['Every square must sit on a letter.','13px Georgia','#9a93a6']];}
+  const L=[[d.name+(lvl>1?'  '+'★'.repeat(lvl-1):''),'bold 22px Georgia',d.color],[(d.tier==='R'?'Recipe piece':d.writer?WRITERS[d.writer].n+' piece':'Tier '+d.tier)+'   costs '+d.cost+' gold','13px Georgia','#b9b1a0'],
+    [d.d(LV[lvl]),'14px Georgia','#e8dfcc'],[lvl<3?'Next star: '+d.d(LV[lvl+1]):'Max stars','13px Georgia','#9a93a6']];
+  const rc=RECIPES.filter(r=>r[0]===id||r[1]===id); for(const [a,b,c] of rc) L.push([`Recipe: ${PIECE[a].name} + ${PIECE[b].name} touching = ${PIECE[c].name}`,'13px Georgia','#ffe066']);
+  L.push(['Every square must sit on a letter.','12px Georgia','#9a93a6']); return L;}
 function hovered(){
-  if(drag) return null;
-  for(let i=0;i<S.shop.L.length;i++){const it=S.shop.L[i]; if(it&&inside(LSLOT(i))) return {k:'L',ch:it.ch,price:letterCost(it.ch)};}
+  if(drag||S.ruleOffer) return null;
+  for(let i=0;i<S.shop.L.length;i++){const it=S.shop.L[i]; if(it&&inside(LSLOT(i))) return {k:'L',ch:it.ch,price:priceOf(it)};}
   for(let i=0;i<S.shop.P.length;i++){const it=S.shop.P[i]; if(it&&inside(PSLOT(i))) return {k:'P',id:it.id,lvl:1};}
-  for(let i=0;i<BENCH;i++){const it=S.bench[i]; if(it&&inside(BSLOT(i))) return it.t==='L'?{k:'L',ch:it.ch}:{k:'P',id:it.id,lvl:it.lvl};}
-  const c=boardCell(mx,my); if(c){const p=pieceAt(S.model.pieces,c.r,c.c), L=S.model.grid[c.r][c.c];
-    if(L) return {k:'B',r:c.r,c:c.c,ch:L.ch,piece:p};}
+  if(S.shop.G&&inside(GSLOT)) return {k:'G',id:S.shop.G.id};
+  for(let i=0;i<BENCH;i++){const it=S.bench[i]; if(it&&inside(BSLOT(i))) return it.t==='L'?{k:'L',ch:it.ch,gem:it.gem}:it.t==='G'?{k:'G',id:it.id}:{k:'P',id:it.id,lvl:it.lvl};}
+  if(inside(EXPB)) return {k:'X'};
+  const c=boardCell(mx,my); if(c){const p=pieceAt(S.model.pieces,c.r,c.c), L=S.model.grid[c.r][c.c]; if(L) return {k:'B',r:c.r,c:c.c,ch:L.ch,gem:L.gem,piece:p};}
   return null;
 }
 function drawDetail(dp){
   const h=hovered(); let L=[];
   if(!h){L=[['How to win','bold 18px Georgia','#f3ead7']];
-    for(const s of ['Each real word is a weapon. Its first letter picks the weapon. The other letters boost it.',
-      'Longer words hit harder. A letter in two words works for both.',
-      'Pieces sit on letters and buff them. Their color tints the tiles.',
-      'In battle, a word stops firing when its first letter is knocked out.',
-      `Win ${WIN_TROPHIES} fights before you lose ${START_LIVES} lives.`,'Point at anything to see what it does.'])
+    for(const s of ['The first letter of a word picks its school: Strike, Flame, Venom, Ward, Bloom or Spark. The corner color of each tile shows it.',
+      'Each word fires on its own cooldown. Longer words are stronger.',
+      'Words that cross are linked. Ward words shield you and Bloom words heal you when a linked word fires.',
+      'Pieces sit on letters and buff them. Touching recipe pieces combine. Gems go on single letters.',
+      'After 30 seconds the Ink storm hurts both sides more and more.',
+      `Win ${WIN_TROPHIES} fights before you run out of lives. Point at anything to learn more.`])
       for(const l of wrap(s,dp.w-32,'14px Georgia')) L.push([l,'14px Georgia','#c9c1ae']);}
-  else if(h.k==='L'){L=letterLines(h.ch); if(h.price) L.push(['Costs '+h.price+' gold','13px Georgia','#ffd75e']);}
+  else if(h.k==='L'){L=letterLines(h.ch); if(h.gem) L.push([GEMS[h.gem].n+': '+GEMS[h.gem].d,'13px Georgia',GEMS[h.gem].col]); if(h.price) L.push(['Costs '+h.price+' gold','13px Georgia','#ffd75e']);}
   else if(h.k==='P') L=pieceLines(h.id,h.lvl);
-  else {L=letterLines(h.ch);
+  else if(h.k==='G') L=[[GEMS[h.id].n,'bold 22px Georgia',GEMS[h.id].col],[GEMS[h.id].d,'14px Georgia','#e8dfcc'],['Drag it onto a letter. One gem per letter. Words of 7+ letters earn a free gem.','13px Georgia','#9a93a6']];
+  else if(h.k==='X') L=[['Bigger grid','bold 20px Georgia','#cfe8d0'],['Adds a column or a row to your grid, up to 11 x 8.','14px Georgia','#e8dfcc'],['Costs more each time.','13px Georgia','#9a93a6']];
+  else {L=letterLines(h.ch).slice(0,3); if(h.gem) L.push([GEMS[h.gem].n+': '+GEMS[h.gem].d,'13px Georgia',GEMS[h.gem].col]);
     const cl=PF.cells.get(h.r+','+h.c);
-    if(cl){L.push([`HP ${cl.max}${cl.shield0?'  shield '+Math.round(cl.shield0):''}${cl.regen?'  heals '+cl.regen.toFixed(1)+'/s':''}${cl.thorns?'  thorns '+cl.thorns:''}`,'bold 13px Georgia','#9fe0a8']);
-      for(const w of PF.words) if(w.cells.includes(cl)) L.push(...wordLines(w));}
-    else L.push(['Not in a real word, so it does not fight.','bold 13px Georgia','#e5a13a']);
+    if(cl){for(const w of PF.words) if(w.cells.includes(cl)) L.push(...wordLines(w));}
+    else L.push(['Not in a real word, so it does nothing.','bold 13px Georgia','#e5a13a']);
     if(h.piece) L.push(...pieceLines(h.piece.id,h.piece.lvl).slice(0,3));}
   let y=dp.y+22;
   for(const [s,f,c] of L){ for(const l of wrap(s,dp.w-32,f)){ if(y>dp.y+dp.h-10) return; const sz=parseInt(f.match(/(\d+)px/)[1]);
@@ -546,194 +752,207 @@ function drawDetail(dp){
 }
 
 // --- battle drawing ---
-function drawFighterBoard(b,label){
-  gridBg(b.ox,b.oy,b.cs);
-  txt(label,b.ox+COLS*b.cs/2,b.oy-28,'bold 19px Georgia','#f3ead7','center');
-  for(const cl of b.cells.values()){const p=pieceAt(b.pieces,cl.r,cl.c);
-    tile(b.ox+cl.c*b.cs,b.oy+cl.r*b.cs,b.cs,cl.ch,{bg:p?PIECE[p.id].color:null,dead:!cl.alive,hp:cl.hp,max:cl.max,shield:cl.shield,flash:cl.flash,poison:cl.poison.length>0});}
+function drawSide(s,label){
+  const f=s.f, bw=430, bx=f===P?40:930, y0=78;
+  txt(label,bx+bw/2,y0,'bold 18px Georgia','#f3ead7','center');
+  const by=y0+16; rr(bx,by,bw,22,8,'#2e2b36');
+  const hf=clamp(s.hp/s.max,0,1); rr(bx,by,Math.max(0,bw*hf),22,8,s.fl>0?'#ff8a7a':'#4fc46a');
+  if(s.shield>0) rr(bx,by,Math.min(bw,bw*s.shield/s.max),8,4,'#9fd8ff');
+  txt(`${Math.max(0,Math.ceil(s.hp))} / ${s.max}`+(s.shield>=1?`   Shield ${Math.round(s.shield)}`:''),bx+bw/2,by+11,'bold 13px Georgia','#10141a','center');
+  let x=bx; const st=[['Burn',s.burn,'#f0902a'],['Poison',s.poison,'#74c84e'],['Regen',s.regen,'#ea70b0'],['Thorns',s.thorns,'#e8604a']];
+  for(const [n,v,c] of st) if(v>=.5){const t=`${n} ${Math.round(v)}`; ctx.font='bold 13px Georgia'; const w=ctx.measureText(t).width+14; rr(x,by+28,w,20,6,'#2a2832',c,1); txt(t,x+w/2,by+38,'bold 13px Georgia',c,'center'); x+=w+6;}
+  gridBg(f.ox,f.oy,f.cs,f.gw,f.gh);
+  for(const cl of f.cells.values()){const p=pieceAt(f.pieces,cl.r,cl.c); let glow=0; for(const w of f.words) if(w.cells[0]===cl) glow=Math.max(glow,w.glow);
+    tile(f.ox+cl.c*f.cs,f.oy+cl.r*f.cs,f.cs,cl.ch,{bg:p?PIECE[p.id].color:null,gem:cl.gem,glow});}
   const cnt={};
-  for(const w of b.words){const f=w.cells[0]; if(!f.alive) continue; const key=f.r+','+f.c, i=cnt[key]=(cnt[key]||0)+1;
-    const p=cxy(b,f), R=b.cs*.5+1+i*4, prog=1-clamp(w.timer/w.st.cd,0,1);
+  for(const w of f.words){const c0=w.cells[0], key=c0.r+','+c0.c, i=cnt[key]=(cnt[key]||0)+1, p=wpos(f,w), R=f.cs*.5+1+i*4, prog=clamp(w.t/w.st.cd,0,1);
+    const col=w.freeze>0?'#bff4ff':w.slow>0&&w.haste<=0?'#9a7ad0':w.haste>0&&w.slow<=0?'#fff070':SCHOOLS[w.school].col;
     ctx.strokeStyle='#00000066';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,R,0,7);ctx.stroke();
-    ctx.strokeStyle=wcol(w.text[0]);ctx.beginPath();ctx.arc(p.x,p.y,R,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.stroke();}
-  const words=[...b.words].sort((a,c)=>c.dealt-a.dealt), cols=words.length>13?2:1, cw=COLS*b.cs/cols;
-  words.forEach((w,i)=>{const col=Math.floor(i/13), row=i%13; if(col>1) return; const dead=!w.cells[0].alive;
-    txt(`${w.text} ${Math.round(w.dealt)}`,b.ox+col*cw,b.oy+ROWS*b.cs+22+row*17,'14px Georgia',dead?'#6f6b78':wcol(w.text[0]),'left','middle');});
+    ctx.strokeStyle=col;ctx.beginPath();ctx.arc(p.x,p.y,R,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.stroke();}
+  const words=[...f.words].sort((a,b)=>tot(b)-tot(a)), ly=f.oy+f.gh*f.cs+18;
+  words.slice(0,16).forEach((w,i)=>{const col=i%2, row=Math.floor(i/2);
+    txt(`${w.text} ${Math.round(tot(w))}`,bx+col*215,ly+row*17,'13px Georgia',SCHOOLS[w.school].col,'left','middle');});
 }
+const tot=w=>w.rec.dmg+w.rec.burn+w.rec.poison+w.rec.heal+w.rec.shield;
 function drawBattle(){
   drawTop();
   ctx.save(); if(shake>0) ctx.translate(rnd(-shake,shake),rnd(-shake,shake));
-  drawFighterBoard(P,'You');
-  drawFighterBoard(E,E.name+'  (round '+S.round+')');
-  txt('VS',LW/2,260,'bold 48px Georgia','#5c5866','center');
-  const tl=Math.max(0,FATIGUE-fight.t);
-  if(fight.t<FATIGUE) txt(`Fatigue in ${tl.toFixed(0)}s`,LW/2,320,'15px Georgia','#b9b1a0','center');
-  else txt('Fatigue! All letters are hurting',LW/2,320,'bold 15px Georgia','#ff8f6b','center');
-  const pf=hpFrac(P),ef=hpFrac(E);
-  rr(LW/2-150,350,300,12,6,'#2e2b36'); rr(LW/2-150,350,300*pf,12,6,'#58d26a'); txt('Your health '+Math.round(pf*100)+'%',LW/2,374,'13px Georgia','#9fe0a8','center','top');
-  rr(LW/2-150,400,300,12,6,'#2e2b36'); rr(LW/2-150,400,300*ef,12,6,'#e5523a'); txt('Their health '+Math.round(ef*100)+'%',LW/2,424,'13px Georgia','#ff9f8f','center','top');
-  for(const p of fight.proj){ if(p.t<0) continue; const a=cxy(p.fb,p.fc), z=cxy(p.tb,p.tc), f=Math.min(1,p.t/p.dur);
-    const arc=p.kind==='chain'||p.kind==='pierce'?0:(p.fb===p.tb?18:46), x=a.x+(z.x-a.x)*f, y=a.y+(z.y-a.y)*f-Math.sin(Math.PI*f)*arc;
-    ctx.fillStyle=p.col;ctx.strokeStyle='#120e16';ctx.lineWidth=2;
-    if(p.kind==='chain'){ctx.strokeStyle=p.col;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(a.x,a.y);for(let i=1;i<=5;i++){const q=f*i/5;ctx.lineTo(a.x+(z.x-a.x)*q+rnd(-6,6),a.y+(z.y-a.y)*q+rnd(-6,6));}ctx.stroke();continue;}
-    if(p.kind==='heal'){ctx.fillRect(x-7,y-2,14,4);ctx.fillRect(x-2,y-7,4,14);continue;}
-    const ang=Math.atan2(z.y-a.y,z.x-a.x); ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.beginPath();
-    if(p.kind==='multi'||p.kind==='scatter') ctx.ellipse(0,0,7,3,0,0,7);
-    else if(p.kind==='pierce'||p.kind==='row'||p.kind==='col') ctx.ellipse(0,0,11,4,0,0,7);
-    else if(p.kind==='splash'||p.kind==='dot'||p.kind==='slowall') ctx.arc(0,0,8,0,7);
-    else ctx.arc(0,0,6,0,7);
-    ctx.fill();ctx.stroke();ctx.restore();}
-  for(const f of fight.fx){const a=1-f.t/f.life;
-    if(f.k==='txt'){ctx.globalAlpha=a; txt(String(f.txt),f.x,f.y-f.t*40,'bold '+(f.big?19:15)+'px Georgia',f.col,'center'); ctx.globalAlpha=1;}
-    else if(f.k==='ring'){ctx.strokeStyle='rgba(255,200,120,'+a+')';ctx.lineWidth=3;ctx.beginPath();ctx.arc(f.x,f.y,10+f.t*90,0,7);ctx.stroke();}
-    else if(f.k==='boom'){ctx.globalAlpha=a*.7;ctx.fillStyle=f.col;ctx.beginPath();ctx.arc(f.x,f.y,f.r*(.4+f.t/f.life*.6),0,7);ctx.fill();ctx.globalAlpha=1;}
-    else if(f.k==='beam'){const b=f.b; ctx.globalAlpha=a; ctx.strokeStyle=f.col; ctx.lineWidth=8; ctx.beginPath();
-      if(f.row){const y=b.oy+(f.idx+.5)*b.cs; ctx.moveTo(b.ox-10,y); ctx.lineTo(b.ox+COLS*b.cs+10,y);} else {const x=b.ox+(f.idx+.5)*b.cs; ctx.moveTo(x,b.oy-10); ctx.lineTo(x,b.oy+ROWS*b.cs+10);} ctx.stroke(); ctx.globalAlpha=1;}
-    else if(f.k==='x'){const b=f.b,x=b.ox+(f.c+.5)*b.cs,y=b.oy+(f.r+.5)*b.cs,s=b.cs*1.4; ctx.globalAlpha=a;ctx.strokeStyle=f.col;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(x-s,y-s);ctx.lineTo(x+s,y+s);ctx.moveTo(x+s,y-s);ctx.lineTo(x-s,y+s);ctx.stroke();ctx.globalAlpha=1;}}
+  drawSide(SP,'You'); drawSide(SE,E.name+'  ('+(E.writer?WRITERS[E.writer].n:'')+')');
+  const cx=LW/2;
+  txt('VS',cx,96,'bold 34px Georgia','#5c5866','center');
+  if(fight.t<STORM) txt(`Ink storm in ${Math.ceil(STORM-fight.t)}s`,cx,130,'15px Georgia','#b9b1a0','center');
+  else txt('INK STORM! Everyone takes growing damage',cx,130,'bold 15px Georgia','#ff8f6b','center');
+  rr(cx-200,150,400,440,12,'#24222b','#3a3744'); txt('What just happened',cx,170,'bold 14px Georgia','#cfc6b3','center');
+  fight.log.forEach((e,i)=>txt((e.side===0?'You: ':'Them: ')+e.txt,cx-184,196+i*24,'14px Georgia',e.side===0?'#9fe0a8':'#ff9f8f','left'));
+  for(const p of fight.proj){const f=Math.min(1,p.t/p.dur), x=p.x0+(p.x1-p.x0)*f, y=p.y0+(p.y1-p.y0)*f-Math.sin(Math.PI*f)*60;
+    ctx.fillStyle=p.col;ctx.strokeStyle='#120e16';ctx.lineWidth=2;ctx.beginPath();
+    if(p.kind==='multi'){for(let k=0;k<3;k++){ctx.moveTo(x+k*8+5,y);ctx.arc(x+k*8,y-k*4,5,0,7);}} else ctx.arc(x,y,p.kind==='dot'?8:6,0,7);
+    ctx.fill();ctx.stroke();}
+  for(const f of fight.fx){const a=1-f.t/f.life; if(f.k==='txt'){ctx.globalAlpha=a; txt(String(f.txt),f.x,f.y-f.t*30,'bold 15px Georgia',f.col,'center'); ctx.globalAlpha=1;}}
   ctx.restore();
-  // bottom bar
   rr(0,LH-62,LW,62,0,'#16151b');
-  const f=Math.min(1,fight.t/MAXT); rr(24,LH-36,LW-520,12,6,'#2e2b36'); rr(24,LH-36,(LW-520)*f,12,6,fight.t>FATIGUE?'#c0603a':'#7a6ea0');
+  const f=Math.min(1,fight.t/MAXT); rr(24,LH-36,LW-520,12,6,'#2e2b36'); rr(24,LH-36,(LW-520)*f,12,6,fight.t>STORM?'#c0603a':'#7a6ea0');
   txt(`${Math.max(0,MAXT-fight.t).toFixed(0)}s left, then most health wins`,24,LH-48,'13px Georgia','#b9b1a0');
   if(screen==='battle'){btn(LW-470,LH-52,140,42,'Speed x'+speed,()=>{speed=speed===1?2:speed===2?4:1;saveSettings();},'#45424f','#f3ead7','bold 16px Georgia');
     btn(LW-320,LH-52,140,42,'Skip',skipFight,'#45424f','#f3ead7','bold 16px Georgia');}
-  // battle tooltip
-  if(screen==='battle') for(const b of [P,E]){const c=Math.floor((mx-b.ox)/b.cs), r=Math.floor((my-b.oy)/b.cs), cl=b.cells.get(r+','+c); if(!cl) continue;
-    const L=[[`${cl.ch}  HP ${Math.round(cl.hp)}/${cl.max}`,'bold 14px Georgia','#fff']]; for(const w of b.words) if(w.cells.includes(cl)) L.push(...wordLines(w).slice(0,2));
-    ctx.font='14px Georgia'; const w=Math.max(...L.map(l=>ctx.measureText(l[0]).width))+24, h=L.length*20+12, x=Math.min(mx+16,LW-w-6), y=Math.min(my+16,LH-h-6);
+  if(screen==='battle') for(const fb of [P,E]){const c=Math.floor((mx-fb.ox)/fb.cs), r=Math.floor((my-fb.oy)/fb.cs), cl=fb.cells.get(r+','+c); if(!cl) continue;
+    const L=[]; for(const w of fb.words) if(w.cells.includes(cl)) L.push(...wordLines(w).slice(0,2));
+    if(!L.length) continue; ctx.font='14px Georgia'; const w=Math.min(520,Math.max(...L.map(l=>ctx.measureText(l[0]).width))+24), h=L.length*20+12, x=Math.min(mx+16,LW-w-6), y=Math.min(my+16,LH-h-6);
     rr(x,y,w,h,8,'#16141bee','#6a6575',1); L.forEach((l,i)=>txt(l[0],x+12,y+16+i*20,l[1],l[2]));}
 }
 function skipFight(){skipping=true; let n=0; while(!fight.done&&n<20000){step(1/30);n++;} skipping=false; fight.proj=[]; fight.fx=[]; fight.endT=fight.t-1.3;}
 function drawResult(){
-  ctx.fillStyle='#000000b0'; ctx.fillRect(0,0,LW,LH);
-  const bx=LW/2-380,by=110,bw=760,bh=560; rr(bx,by,bw,bh,16,'#22202a','#4a4753');
+  ctx.fillStyle='#000000b8'; ctx.fillRect(0,0,LW,LH);
+  const bx=LW/2-430,by=70,bw=860,bh=660; rr(bx,by,bw,bh,16,'#22202a','#4a4753');
   const w=fight.win, head=w>0?'You win!':w<0?'You lose':'Draw';
-  txt(head,LW/2,by+54,'bold 46px Georgia',w>0?'#9fe0a8':w<0?'#ff8f8f':'#f3ead7','center');
-  txt(w>0?'+1 trophy':w<0?'-1 life':'Nobody scores',LW/2,by+98,'18px Georgia','#e8dfcc','center');
-  txt(`Trophies ${S.trophies}/${WIN_TROPHIES}    Lives ${S.lives}    Fight took ${fight.endT.toFixed(1)}s`,LW/2,by+128,'16px Georgia','#b9b1a0','center');
-  const col=(b,x,title)=>{txt(title,x,by+170,'bold 16px Georgia','#f3ead7','left');
-    const ws=[...b.words].sort((a,c)=>c.dealt-a.dealt).slice(0,9), mx2=Math.max(1,...ws.map(q=>q.dealt));
-    ws.forEach((q,i)=>{const y=by+200+i*30; txt(q.text,x,y,'bold 14px Georgia',wcol(q.text[0])); rr(x+110,y-8,200*q.dealt/mx2,16,4,wcol(q.text[0])); txt(String(Math.round(q.dealt)),x+318,y,'13px Georgia','#e8dfcc');});
-    if(!ws.length) txt('No real words!',x,by+200,'14px Georgia','#ff8f8f');};
-  col(P,bx+30,'Your words'); col(E,bx+400,E.name);
-  btn(LW/2-110,by+bh-76,220,54,'Continue',continueRun,'#3f7a4a','#fff','bold 20px Georgia');
+  txt(head,LW/2,by+46,'bold 44px Georgia',w>0?'#9fe0a8':w<0?'#ff8f8f':'#f3ead7','center');
+  const lost=S.round>=9?2:1;
+  txt(w>0?'+1 trophy':w<0?`-${lost} li${lost>1?'ves':'fe'}`:'Nobody scores',LW/2,by+88,'18px Georgia','#e8dfcc','center');
+  txt(`Trophies ${S.trophies}/${WIN_TROPHIES}    Lives ${S.lives}    Fight took ${fight.endT.toFixed(1)}s`,LW/2,by+116,'15px Georgia','#b9b1a0','center');
+  wrap(whyText(w),bw-80,'bold 16px Georgia').forEach((l,i)=>txt(l,LW/2,by+150+i*22,'bold 16px Georgia','#ffe066','center'));
+  const col=(s,x,title)=>{txt(title,x,by+210,'bold 16px Georgia','#f3ead7','left');
+    const o=s.out; txt(`Dmg ${Math.round(o.dmg)}  Burn ${Math.round(o.burn)}  Poison ${Math.round(o.poison)}  Heal ${Math.round(o.heal)}  Shield ${Math.round(o.shield)}`,x,by+234,'13px Georgia','#c9c1ae');
+    const ws=[...s.f.words].sort((a,c)=>tot(c)-tot(a)).slice(0,9), mx2=Math.max(1,...ws.map(tot));
+    ws.forEach((q,i)=>{const y=by+266+i*30, c=SCHOOLS[q.school].col; txt(q.text,x,y,'bold 14px Georgia',c); rr(x+100,y-8,180*tot(q)/mx2,16,4,c);
+      const parts=[]; for(const k of ['dmg','burn','poison','heal','shield']) if(q.rec[k]>=1) parts.push(k+' '+Math.round(q.rec[k]));
+      txt(parts.join(' '),x+100,y+15,'11px Georgia','#a9a196');});
+    if(!ws.length) txt('No real words!',x,by+266,'14px Georgia','#ff8f8f');};
+  col(SP,bx+30,'You'); col(SE,bx+450,E.name);
+  btn(LW/2-110,by+bh-70,220,52,'Continue',continueRun,'#3f7a4a','#fff','bold 20px Georgia');
 }
 function drawMenu(){
-  txt('Word Battler',LW/2,170,'bold 72px Georgia','#f3ead7','center');
-  txt('Build a crossword. It fights for you.',LW/2,232,'20px Georgia','#b9b1a0','center');
-  const demo=['W','O','R','D'];demo.forEach((c,i)=>tile(LW/2-120+i*60,270,56,c,{bg:i<3?'#8e4fc9':null}));
-  let y=380;
-  if(hasSave()) {btn(LW/2-140,y,280,56,'Continue run',()=>{try{S=JSON.parse(localStorage.getItem('wb.run')); dirty=true; if(S.needsAdvance) continueRun(); else screen='shop';}catch(e){clearSave();}},'#3f7a4a','#fff','bold 20px Georgia'); y+=72;}
-  btn(LW/2-140,y,280,56,'New run',()=>{starterChoices=pickStarters(); screen='starter';},'#b8452f','#fff','bold 20px Georgia'); y+=72;
+  txt('Word Battler',LW/2,160,'bold 72px Georgia','#f3ead7','center');
+  txt('Build a crossword. It fights for you.',LW/2,222,'20px Georgia','#b9b1a0','center');
+  ['W','O','R','D'].forEach((c,i)=>tile(LW/2-120+i*60,260,56,c,{bg:i<3?'#8e4fc9':null}));
+  let y=370;
+  if(hasSave()) {btn(LW/2-140,y,280,56,'Continue run',()=>{try{S=JSON.parse(localStorage.getItem('wb2.run')); dirty=true; if(S.needsAdvance) continueRun(); else screen='shop';}catch(e){clearSave();}},'#3f7a4a','#fff','bold 20px Georgia'); y+=72;}
+  btn(LW/2-140,y,280,56,'New run',()=>{writerChoices=Object.keys(WRITERS).sort(()=>Math.random()-.5).slice(0,3); screen='writer';},'#b8452f','#fff','bold 20px Georgia'); y+=72;
   btn(LW/2-140,y,280,56,'How to play',()=>{howto=true;},'#45424f','#f3ead7','bold 20px Georgia'); y+=72;
   btn(LW/2-140,y,280,46,muted?'Sound: off':'Sound: on',()=>{muted=!muted;saveSettings();},'#3b3946','#f3ead7','bold 16px Georgia');
   txt(`Runs ${STATS.runs}    Victories ${STATS.victories}    Best ${STATS.best} trophies`,LW/2,LH-40,'15px Georgia','#8f887c','center');
   if(!HAS_WORDS) txt('words.js is missing, so no words count!',LW/2,LH-70,'bold 16px Georgia','#ff6b6b','center');
 }
-let starterChoices=[];
+let chosenWriter=null;
+function drawWriter(){
+  txt('Choose your Writer',LW/2,140,'bold 44px Georgia','#f3ead7','center');
+  txt('Your Writer shapes your build and unlocks pieces only they can buy.',LW/2,190,'17px Georgia','#b9b1a0','center');
+  writerChoices.forEach((id,i)=>{const Wr=WRITERS[id], x=LW/2-465+i*320, y=240, r={x,y,w:290,h:300}, hov=inside(r);
+    rr(x,y,290,300,16,hov?'#34313d':'#2a2832',hov?Wr.col:'#3a3744',3); buttons.push({...r,on:()=>{chosenWriter=id; starterChoices=pickStarters(); screen='starter';}});
+    txt(Wr.n,x+145,y+50,'bold 28px Georgia',Wr.col,'center');
+    wrap(Wr.d,250,'16px Georgia').forEach((l,k)=>txt(l,x+145,y+100+k*24,'16px Georgia','#e8dfcc','center'));
+    const own=PIECES.filter(p=>p.writer===id).map(p=>p.name).join(', '); txt('Pieces: '+own,x+145,y+250,'13px Georgia','#b9b1a0','center');});
+  btn(LW/2-80,600,160,46,'Back',()=>{screen='menu';},'#45424f');
+}
 function pickStarters(){const s=new Set(); while(s.size<3) s.add(pick(STARTERS)); return [...s];}
 function drawStarter(){
-  txt('Pick your first word',LW/2,150,'bold 44px Georgia','#f3ead7','center');
-  txt('It goes in the middle of your grid. You can move or sell its letters later.',LW/2,200,'17px Georgia','#b9b1a0','center');
-  starterChoices.forEach((w,i)=>{const x=LW/2-450+i*310, y=260, r={x,y,w:280,h:300}; const hov=inside(r);
-    rr(x,y,280,300,16,hov?'#34313d':'#2a2832',hov?'#ffffff88':'#3a3744'); buttons.push({...r,on:()=>newRun(w)});
-    for(let j=0;j<w.length;j++) tile(x+140-w.length*30+j*60,y+30,58,w[j],{});
-    const W=WEAPONS[w[0]]; txt(W.n,x+140,y+130,'bold 22px Georgia',wcol(w[0]),'center');
-    wrap(W.d,240,'15px Georgia').forEach((l,k)=>txt(l,x+140,y+164+k*20,'15px Georgia','#e8dfcc','center'));
-    wrap('Boosts: '+w.slice(1).split('').map(c=>(BOOSTS[c]||DEF_BOOST).t).join(', '),240,'13px Georgia').forEach((l,k)=>txt(l,x+140,y+222+k*18,'13px Georgia','#b9b1a0','center'));});
-  btn(LW/2-80,620,160,46,'Back',()=>{screen='menu';},'#45424f');
+  txt('Pick your first word',LW/2,140,'bold 44px Georgia','#f3ead7','center');
+  txt('It goes on your grid. You can move or sell its letters later.',LW/2,190,'17px Georgia','#b9b1a0','center');
+  starterChoices.forEach((w,i)=>{const x=LW/2-465+i*320, y=240, r={x,y,w:290,h:300}; const hov=inside(r);
+    rr(x,y,290,300,16,hov?'#34313d':'#2a2832',hov?'#ffffff88':'#3a3744'); buttons.push({...r,on:()=>newRun(chosenWriter,w)});
+    for(let j=0;j<w.length;j++) tile(x+145-w.length*30+j*60,y+30,58,w[j],{});
+    const Ld=LETTERS[w[0]], sc=SCHOOLS[Ld.s]; txt(`${Ld.n} (${sc.n})`,x+145,y+130,'bold 21px Georgia',sc.col,'center');
+    wrap(Ld.d,250,'15px Georgia').forEach((l,k)=>txt(l,x+145,y+164+k*20,'15px Georgia','#e8dfcc','center'));
+    wrap('Inside: '+w.slice(1).split('').map(c=>c+' '+SCHOOLS[schoolOf(c)].inner).join(', '),250,'13px Georgia').forEach((l,k)=>txt(l,x+145,y+222+k*18,'13px Georgia','#b9b1a0','center'));});
+  btn(LW/2-80,600,160,46,'Back',()=>{screen='writer';},'#45424f');
 }
 function drawEnd(win){
-  txt(win?'Victory!':'Game over',LW/2,200,'bold 70px Georgia',win?'#9fe0a8':'#ff8f8f','center');
-  txt(win?`You won ${WIN_TROPHIES} fights.`:`You ran out of lives on round ${S.round}.`,LW/2,270,'22px Georgia','#e8dfcc','center');
-  txt(`Trophies ${S.trophies}    Rounds ${S.round}    Started with ${S.starter}`,LW/2,320,'18px Georgia','#b9b1a0','center');
-  if(S.best) txt(`Best word: ${S.best.text} (${S.best.dealt} in one fight)`,LW/2,360,'bold 18px Georgia',wcol(S.best.text[0]),'center');
-  const hist=S.history; hist.forEach((h,i)=>{rr(LW/2-hist.length*15+i*30,400,24,24,5,h>0?'#3f9a52':h<0?'#a33b3b':'#6b6775');});
-  btn(LW/2-140,480,280,56,'Main menu',()=>{S=null;screen='menu';},'#45424f','#f3ead7','bold 20px Georgia');
+  txt(win?'Victory!':'Game over',LW/2,190,'bold 70px Georgia',win?'#9fe0a8':'#ff8f8f','center');
+  txt(win?`You won ${WIN_TROPHIES} fights.`:`You ran out of lives on round ${S.round}.`,LW/2,260,'22px Georgia','#e8dfcc','center');
+  txt(`${WRITERS[S.writer].n}    Trophies ${S.trophies}    Rounds ${S.round}    Started with ${S.starter}`,LW/2,310,'18px Georgia','#b9b1a0','center');
+  if(S.rules.length) txt('Rules: '+S.rules.map(r=>RULE[r].n).join(', '),LW/2,342,'16px Georgia','#d8c8ff','center');
+  if(S.best) txt(`Best word: ${S.best.text} (${S.best.total} in one fight)`,LW/2,378,'bold 18px Georgia',SCHOOLS[schoolOf(S.best.text[0])].col,'center');
+  const hist=S.history; hist.forEach((h,i)=>{rr(LW/2-hist.length*15+i*30,410,24,24,5,h>0?'#3f9a52':h<0?'#a33b3b':'#6b6775');});
+  btn(LW/2-140,490,280,56,'Main menu',()=>{S=null;screen='menu';},'#45424f','#f3ead7','bold 20px Georgia');
 }
 function drawHowto(){
-  ctx.fillStyle='#000000c0'; ctx.fillRect(0,0,LW,LH); const bx=200,by=60,bw=1000,bh=700; rr(bx,by,bw,bh,16,'#22202a','#4a4753');
-  txt('How to play',LW/2,by+44,'bold 34px Georgia','#f3ead7','center');
+  ctx.fillStyle='#000000c8'; ctx.fillRect(0,0,LW,LH); const bx=150,by=40,bw=1100,bh=740; rr(bx,by,bw,bh,16,'#22202a','#4a4753');
+  txt('How to play',LW/2,by+40,'bold 32px Georgia','#f3ead7','center');
   const P2=[
-   ['Build','Buy letters in the shop and drag them onto your grid. Every word across and down must be a real Scrabble word. Letters that are not in a real word sit out.'],
-   ['Words are weapons','The first letter of a word picks its weapon, like F = Flame or Z = Zap. Each word fires on its own cooldown. The other letters add boosts. Longer words hit harder, and a letter in two words works for both.'],
-   ['Pieces','Pieces are shaped like Tetris blocks. Every square must sit on a letter. They tint those tiles and buff them: more damage, faster firing, more health and more. Drop a piece on the same piece with the same stars to upgrade it.'],
-   ['Fight','Press Fight. Your crossword battles another one on its own. Words fire at enemy letters. When a word\'s first letter is knocked out, that word stops firing. After 30 seconds, fatigue hurts everyone. At 60 seconds, most health left wins.'],
-   ['Win the run',`Win a fight for a trophy. Lose one and you lose a life. Get ${WIN_TROPHIES} trophies before you lose all ${START_LIVES} lives. You get ${INCOME} gold every round, and unspent gold carries over (up to ${GOLD_CAP}).`],
-   ['Shop tips','Reroll for new items. Lock an item to keep it for next round. Sell letters for 1 gold and pieces for half their cost. More shop slots and better pieces open up in later rounds.']];
-  let y=by+96; for(const [h,t] of P2){txt(h,bx+40,y,'bold 18px Georgia','#ffd75e'); y+=26; for(const l of wrap(t,bw-80,'16px Georgia')){txt(l,bx+40,y,'16px Georgia','#e8dfcc');y+=22;} y+=12;}
-  btn(LW/2-80,by+bh-66,160,48,'Got it',()=>{howto=false;},'#3f7a4a','#fff');
+   ['Build','Buy letters and drag them onto your grid. Every word across and down must be a real Scrabble word. Letters outside real words do nothing. Buy "Bigger grid" for more room.'],
+   ['Schools','The first letter of a word picks what it does. Strike (T S B K X) hits. Flame (R F H Z) burns. Venom (G P V Q) poisons. Ward (D M W) shields. Bloom (L C Y J) heals. Spark (A E I O U N) helps other words. Longer words are stronger. Letters inside a word add small boosts from their school.'],
+   ['Links','Words that cross are linked. A Ward word gives you Shield and a Bloom word heals you whenever a linked word fires. Flame and Venom words add Burn or Poison to linked words. Spark words speed up linked words.'],
+   ['Health and effects','Each side has one health bar that grows every round. Shield blocks hits and halves Burn. Poison ignores Shield. Healing cleanses some Burn and Poison. Thorns hurt whoever hits you. After 30 seconds the Ink storm hurts both sides more and more.'],
+   ['Pieces and gems','Pieces sit on letters and buff the words there. Drop a piece on the same piece to add a star. Some pairs are recipes: leave them touching and they combine next round. Gems go on single letters. A word of 7+ letters earns a free gem.'],
+   ['Writers and Rules',`Your Writer shapes your build and has its own pieces. At rounds ${RULE_ROUNDS.join(' and ')} you pick a Rule that changes how you play.`],
+   ['Gold and lives',`You get ${INCOME} gold a round, plus 1 interest for every 10 you save (up to 3). Win ${WIN_TROPHIES} fights before you lose all ${START_LIVES} lives. From round 9, a loss costs 2 lives.`]];
+  let y=by+84; for(const [h,t] of P2){txt(h,bx+40,y,'bold 17px Georgia','#ffd75e'); y+=24; for(const l of wrap(t,bw-80,'15px Georgia')){txt(l,bx+40,y,'15px Georgia','#e8dfcc');y+=20;} y+=10;}
+  btn(LW/2-80,by+bh-60,160,46,'Got it',()=>{howto=false;},'#3f7a4a','#fff');
 }
 function draw(){
   buttons=[]; ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle='#1c1b21'; ctx.fillRect(0,0,cv.width,cv.height);
   const d=devicePixelRatio||1; ctx.setTransform(d*SC,0,0,d*SC,d*OX,d*OY);
   rr(0,0,LW,LH,0,'#2b2a33');
-  if(screen==='menu') drawMenu(); else if(screen==='starter') drawStarter();
+  if(screen==='menu') drawMenu(); else if(screen==='writer') drawWriter(); else if(screen==='starter') drawStarter();
   else if(screen==='shop') drawShop(); else if(screen==='battle') drawBattle();
   else if(screen==='result'){drawBattle(); drawResult();}
   else if(screen==='victory') drawEnd(true); else if(screen==='gameover') drawEnd(false);
   if(howto){buttons=[]; drawHowto();}
-  if(msg&&performance.now()<msg.until){ctx.font='bold 18px Georgia'; const w=ctx.measureText(msg.t).width+40; rr(LW/2-w/2,70,w,40,10,'#5a2f2f','#c98b8b'); txt(msg.t,LW/2,90,'bold 18px Georgia','#ffe0e0','center');}
+  if(msg&&performance.now()<msg.until){ctx.font='bold 18px Georgia'; const w=ctx.measureText(msg.t).width+40; rr(LW/2-w/2,64,w,40,10,'#3a2f5a','#c9b6ff'); txt(msg.t,LW/2,84,'bold 18px Georgia','#fff','center');}
 }
 
 // ---------- input (shop drag and drop) ----------
 function startDrag(src,idx,item,gi=0,orig=null){drag={src,idx,item,gi,orig,sx:mx,sy:my};}
+function putBench(it){const i=firstEmptyBench(); if(i>=0){S.bench[i]=it;return true;} S.gold+=sellValue(it); flash('Bench full, sold it'); return false;}
 function returnDrag(){
   const d=drag;
   if(d.src==='bench'){ if(!S.bench[d.idx]) S.bench[d.idx]=d.item; else putBench(d.item); }
   else if(d.src==='board'){ if(d.item.t==='L'){ if(!S.model.grid[d.orig.r][d.orig.c]) S.model.grid[d.orig.r][d.orig.c]=d.item; else putBench(d.item);}
-    else { if(canPlaceOn(S.model.grid,S.model.pieces,d.orig.shape,d.orig.r,d.orig.c)) S.model.pieces.push({id:d.item.id,lvl:d.item.lvl,shape:d.orig.shape,r:d.orig.r,c:d.orig.c}); else putBench(d.item);} }
+    else { if(canPlaceOn(S.model.grid,S.model.pieces,d.orig.shape,d.orig.r,d.orig.c,S.gw,S.gh)) S.model.pieces.push({id:d.item.id,lvl:d.item.lvl,shape:d.orig.shape,r:d.orig.r,c:d.orig.c}); else putBench(d.item);} }
 }
-function putBench(it){const i=firstEmptyBench(); if(i>=0){S.bench[i]=it;return true;} S.gold+=sellValue(it); flash('Bench full, sold it'); return false;}
-function paid(){const d=drag; if(d.src==='shopL'){S.gold-=letterCost(d.item.ch); S.shop.L[d.idx]=null; snd(880,.07,'triangle',.05);} if(d.src==='shopP'){S.gold-=PIECE[d.item.id].cost; S.shop.P[d.idx]=null; snd(880,.07,'triangle',.05);}}
-const fromShop=()=>drag.src==='shopL'||drag.src==='shopP';
+const fromShop=()=>drag.src.startsWith('shop');
+function paid(){const d=drag; if(!fromShop()) return; S.gold-=priceOf(d.shopItem);
+  if(d.src==='shopL') S.shop.L[d.idx]=null; else if(d.src==='shopP') S.shop.P[d.idx]=null; else S.shop.G=null; snd(880,.07,'triangle',.05);}
 function dropDrag(){
   const d=drag, it=d.item, moved=Math.hypot(mx-d.sx,my-d.sy)>6;
-  if(!moved){ // a click
-    if(fromShop()){const i=firstEmptyBench(); if(i<0){flash('Bench is full');} else {S.bench[i]=it; paid();}}
-    else returnDrag();
-    return;}
+  if(!moved){ if(fromShop()){const i=firstEmptyBench(); if(i<0) flash('Bench is full'); else {S.bench[i]=it; paid();}} else returnDrag(); return;}
   const cell=boardCell(mx,my), bi=[...Array(BENCH).keys()].find(i=>inside(BSLOT(i)));
   if(inside(SELL)&&!fromShop()){S.gold+=sellValue(it); snd(440,.08,'triangle',.05,.7); return;}
+  const fail=t=>{if(t) flash(t); if(!fromShop()) returnDrag();};
+  if(it.t==='G'){
+    const target=cell?S.model.grid[cell.r][cell.c]:bi!=null&&S.bench[bi]&&S.bench[bi].t==='L'?S.bench[bi]:null;
+    if(target&&!target.gem){target.gem=it.id; paid(); snd(990,.1,'triangle',.05); return;}
+    if(target) return fail('That letter already has a gem');
+    if(bi!=null&&!S.bench[bi]){S.bench[bi]=it; paid(); return;}
+    return fail();
+  }
   if(it.t==='L'){
     if(cell){const g=S.model.grid, ex=g[cell.r][cell.c];
-      if(pieceAt(S.model.pieces,cell.r,cell.c)){flash('A piece covers that letter'); if(!fromShop()) returnDrag(); return;}
+      if(pieceAt(S.model.pieces,cell.r,cell.c)) return fail('A piece covers that letter');
       if(!ex){g[cell.r][cell.c]=it; paid(); snd(520,.04,'triangle',.04); return;}
       if(d.src==='board'){g[d.orig.r][d.orig.c]=ex; g[cell.r][cell.c]=it; return;}
       if(d.src==='bench'){S.bench[d.idx]=ex; g[cell.r][cell.c]=it; return;}
-      const i=firstEmptyBench(); if(i<0){flash('Bench is full');return;} S.bench[i]=ex; g[cell.r][cell.c]=it; paid(); return;}
+      const i=firstEmptyBench(); if(i<0) return fail('Bench is full'); S.bench[i]=ex; g[cell.r][cell.c]=it; paid(); return;}
     if(bi!=null){const ex=S.bench[bi];
       if(!ex){S.bench[bi]=it; paid(); return;}
       if(d.src==='bench'){S.bench[d.idx]=ex; S.bench[bi]=it; return;}
       if(d.src==='board'&&ex.t==='L'){S.model.grid[d.orig.r][d.orig.c]=ex; S.bench[bi]=it; return;}
       const i=firstEmptyBench(); if(i>=0){S.bench[i]=it; paid(); return;}
-      flash('Bench is full'); if(!fromShop()) returnDrag(); return;}
-    if(!fromShop()) returnDrag(); return;
+      return fail('Bench is full');}
+    return fail();
   }
-  // pieces
-  const merge=(tgt)=>{tgt.lvl++; paid(); snd(660,.1,'triangle',.06); setTimeout(()=>snd(990,.15,'triangle',.06),90); flash(PIECE[tgt.id].name+' upgraded!');};
+  const merge=tgt=>{tgt.lvl++; paid(); snd(660,.1,'triangle',.06); setTimeout(()=>snd(990,.15,'triangle',.06),90); flash(PIECE[tgt.id].name+' upgraded!');};
   if(cell){const tp=pieceAt(S.model.pieces,cell.r,cell.c);
-    if(tp&&tp.id===it.id&&tp.lvl===it.lvl&&tp.lvl<3){merge(tp); return;}
+    if(tp&&tp.id===it.id&&tp.lvl===it.lvl&&tp.lvl<3) return merge(tp);
     const s=it.shape[d.gi], r0=cell.r-s[0], c0=cell.c-s[1];
-    if(canPlaceOn(S.model.grid,S.model.pieces,it.shape,r0,c0)){S.model.pieces.push({id:it.id,lvl:it.lvl,shape:it.shape,r:r0,c:c0}); paid(); snd(520,.06,'triangle',.05); return;}
-    flash('Every square must sit on a free letter'); if(!fromShop()) returnDrag(); return;}
+    if(canPlaceOn(S.model.grid,S.model.pieces,it.shape,r0,c0,S.gw,S.gh)){S.model.pieces.push({id:it.id,lvl:it.lvl,shape:it.shape,r:r0,c:c0}); paid(); snd(520,.06,'triangle',.05); return;}
+    return fail('Every square must sit on a free letter');}
   if(bi!=null){const ex=S.bench[bi];
     if(!ex){S.bench[bi]=it; paid(); return;}
-    if(ex.t==='P'&&ex.id===it.id&&ex.lvl===it.lvl&&ex.lvl<3){merge(ex); return;}
+    if(ex.t==='P'&&ex.id===it.id&&ex.lvl===it.lvl&&ex.lvl<3) return merge(ex);
     if(d.src==='bench'){S.bench[d.idx]=ex; S.bench[bi]=it; return;}
     const i=firstEmptyBench(); if(i>=0){S.bench[i]=it; paid(); return;}
-    flash('Bench is full'); if(!fromShop()) returnDrag(); return;}
-  if(!fromShop()) returnDrag();
+    return fail('Bench is full');}
+  fail();
 }
 function shopMouseDown(){
-  for(let i=0;i<S.shop.L.length;i++){const it=S.shop.L[i], r=LSLOT(i); if(!it||!inside(r)) continue;
+  if(S.ruleOffer) return false;
+  const tryShop=(it,r,src,idx,make)=>{ if(!it||!inside(r)) return false;
     if(inside(LOCK(r))){it.frozen=!it.frozen; save(); return true;}
-    if(S.gold<letterCost(it.ch)){flash('Not enough gold'); return true;}
-    startDrag('shopL',i,{t:'L',ch:it.ch}); return true;}
-  for(let i=0;i<S.shop.P.length;i++){const it=S.shop.P[i], r=PSLOT(i); if(!it||!inside(r)) continue;
-    if(inside(LOCK(r))){it.frozen=!it.frozen; save(); return true;}
-    if(S.gold<PIECE[it.id].cost){flash('Not enough gold'); return true;}
-    startDrag('shopP',i,{t:'P',id:it.id,lvl:1,shape:SH[PIECE[it.id].shape].map(p=>p.slice())}); return true;}
+    if(S.gold<priceOf(it)){flash('Not enough gold'); return true;}
+    startDrag(src,idx,make()); drag.shopItem=it; return true;};
+  for(let i=0;i<S.shop.L.length;i++){const it=S.shop.L[i]; if(tryShop(it,LSLOT(i),'shopL',i,()=>({t:'L',ch:it.ch}))) return true;}
+  for(let i=0;i<S.shop.P.length;i++){const it=S.shop.P[i]; if(tryShop(it,PSLOT(i),'shopP',i,()=>({t:'P',id:it.id,lvl:1,shape:SH[PIECE[it.id].shape].map(p=>p.slice())}))) return true;}
+  if(S.shop.G&&tryShop(S.shop.G,GSLOT,'shopG',0,()=>({t:'G',id:S.shop.G.id}))) return true;
   for(let i=0;i<BENCH;i++){const it=S.bench[i]; if(it&&inside(BSLOT(i))){S.bench[i]=null; startDrag('bench',i,it); return true;}}
   const c=boardCell(mx,my);
   if(c){const p=pieceAt(S.model.pieces,c.r,c.c);
@@ -766,32 +985,52 @@ if(typeof document!=='undefined'){
   });
   const q=new URLSearchParams(location.search);
   if(q.has('test')){
-    let ui=[]; const ok=(c,t)=>ui.push((c?'PASS ':'FAIL ')+t);
-    try{ newRun('CAT'); const at=r=>{mx=r.x+r.w/2;my=r.y+r.h/2;}, atCell=(r,c)=>{mx=BX+(c+.5)*BCS;my=BY+(r+.5)*BCS;};
+    const ui=[]; const ok=(c,t)=>ui.push((c?'PASS ':'FAIL ')+t);
+    try{ newRun('editor','CAT'); muted=true;
+      const at=r=>{mx=r.x+r.w/2;my=r.y+r.h/2;}, atCell=(r,c)=>{const G=geom(); mx=G.x+(c+.5)*G.cs; my=G.y+(r+.5)*G.cs;};
       const press=()=>{shopMouseDown();}, release=()=>{if(drag){dropDrag();drag=null;}};
-      S.shop.L[0]={ch:'S',frozen:false}; S.shop.P[0]={id:'haste',frozen:false}; S.gold=20;
-      at(LSLOT(0)); press(); release(); ok(S.bench[0]&&S.bench[0].ch==='S'&&S.gold===18,'click buys a letter to the bench');
-      at(BSLOT(0)); press(); atCell(3,6); release(); ok(S.model.grid[3][6]&&S.model.grid[3][6].ch==='S','drag letter onto grid');
-      ok(buildFighter(S.model).words.some(w=>w.text==='CATS'),'CATS counts as a word');
-      at(PSLOT(0)); press(); atCell(3,3); release(); ok(S.model.pieces.length===1&&S.gold===15,'drag piece from shop onto letters');
-      S.bench[1]={t:'P',id:'haste',lvl:1,shape:SH.I3.map(p=>p.slice())}; at(BSLOT(1)); press(); atCell(3,4); release();
+      const g=S.model.grid; const cRow=2, c0=Math.floor((S.gw-3)/2);
+      ok(g[cRow][c0].ch==='C','starter placed');
+      S.shop.L[0]={t:'L',ch:'S',frozen:false,sale:false}; S.shop.P[0]={t:'P',id:'haste',frozen:false,sale:false}; S.gold=30;
+      at(LSLOT(0)); press(); release(); ok(S.bench[0]&&S.bench[0].ch==='S'&&S.gold===28,'click buys a letter to the bench');
+      at(BSLOT(0)); press(); atCell(cRow,c0+3); release(); ok(g[cRow][c0+3]&&g[cRow][c0+3].ch==='S','drag letter onto grid');
+      ok(buildFighter(playerModel()).words.some(w=>w.text==='CATS'),'CATS counts as a word');
+      at(PSLOT(0)); press(); atCell(cRow,c0); release(); ok(S.model.pieces.length===1&&S.gold===25,'drag piece from shop onto letters');
+      S.bench[1]={t:'P',id:'haste',lvl:1,shape:SH.I3.map(p=>p.slice())}; at(BSLOT(1)); press(); atCell(cRow,c0+1); release();
       ok(S.model.pieces[0].lvl===2&&!S.bench[1],'merge upgrades the piece');
-      atCell(3,4); press(); atCell(0,0); release(); ok(S.model.pieces.length===1&&S.model.pieces[0].r===3,'bad drop returns piece');
+      S.shop.G={t:'G',id:'ruby',frozen:false,sale:false}; at(GSLOT); press(); atCell(cRow,c0+3); release(); ok(g[cRow][c0+3].gem==='ruby','gem goes on a letter');
+      ok(buildFighter(playerModel()).words[0].st.burnF>=2,'gem adds Burn to its word');
       S.bench[2]={t:'L',ch:'Q'}; const g0=S.gold; at(BSLOT(2)); press(); at(SELL); release(); ok(S.gold===g0+1&&!S.bench[2],'sell a letter');
-      S.shop.L[1]={ch:'Z',frozen:false}; at(LOCK(LSLOT(1))); press(); rollShop(); ok(S.shop.L[1].ch==='Z','locked item stays after reroll');
-      atCell(3,6); press(); atCell(1,1); release(); ok(S.model.grid[1][1]&&!S.model.grid[3][6],'move letter on grid');
-      endTurn(); skipFight(); finishFight(); const r0=S.round; continueRun(); ok(S.round===r0+1&&S.gold>0&&screen==='shop','fight and next round');
-      ok(JSON.parse(localStorage.getItem('wb.run')).round===S.round,'run saved');
+      S.shop.L[1]={t:'L',ch:'Z',frozen:false,sale:false}; at(LOCK(LSLOT(1))); press(); rollShop(); ok(S.shop.L[1].ch==='Z','locked item stays after reroll');
+      const gw0=S.gw; S.gold=20; expand(); ok(S.gw===gw0+1,'bigger grid');
+      // links: put A above C to make "AC"? use a real crossing: TA down through A of CATS
+      g[cRow-1][c0+1]={ch:'T'}; g[cRow+1][c0+1]={ch:'O'}; // TAO? use known word TAO
+      const f1=buildFighter(playerModel()); ok(f1.words.length===2&&f1.words.every(w=>w.links.length===1),'crossing words link ('+f1.words.map(w=>w.text).join(',')+')');
+      // recipe: a Haste and a Battery touching (shapes trimmed to fit this small board)
+      S.model.pieces=[{id:'haste',lvl:1,shape:[[0,0]],r:cRow,c:c0},{id:'battery',lvl:2,shape:[[0,0],[0,1],[0,2]],r:cRow,c:c0+1}];
+      ok(pendingRecipes(S.model.pieces).length===1,'touching recipe pieces are found');
+      endTurn(); skipFight(); finishFight(); const r0=S.round; continueRun();
+      ok(S.round===r0+1&&screen==='shop','fight and next round');
+      ok(S.model.pieces.length===1&&S.model.pieces[0].id==='dynamo'&&S.model.pieces[0].lvl===2,'recipe combined into Dynamo');
+      ok(JSON.parse(localStorage.getItem('wb2.run')).round===S.round,'run saved');
+      S.round=4; S.lives=5; S.trophies=0; continueRun(); ok(S.round===5&&S.ruleOffer&&S.ruleOffer.length===3,'rule offer at round 5');
+      endTurn(); ok(screen==='shop','cannot fight before picking a rule');
+      takeRule(S.ruleOffer[0]); ok(S.rules.length===1&&!S.ruleOffer,'rule taken');
+      ok(interest()===Math.min(3,Math.floor(S.gold/10)),'interest shown');
     }catch(e){ui.push('ERROR '+e.stack);}
-    clearSave(); S=null; screen='menu'; muted=false;
+    clearSave(); S=null; screen='menu'; muted=false; P=E=fight=null;
     document.getElementById('out').textContent=selfTest()+'\n'+ui.join('\n');}
-  if(q.get('demo')){ newRun('FOX');
-    const g=S.model.grid;                                                     // FOX is at row 3, cols 3-5
-    g[2][4]={ch:'B'};g[4][4]={ch:'N'};g[5][4]={ch:'E'};                       // BONE down through O
-    g[5][2]={ch:'T'};g[5][3]={ch:'I'};g[5][5]={ch:'D'};                       // TIED across through E
-    S.model.pieces.push({id:'haste',lvl:1,shape:SH.I3,r:3,c:3},{id:'armor',lvl:2,shape:[[0,0],[1,0],[1,1]],r:4,c:4});
-    S.bench[0]={t:'L',ch:'S'}; S.bench[1]={t:'P',id:'mend',lvl:1,shape:SH.I2}; S.round=3; S.gold=12; rollShop(); dirty=true;
-    if(q.get('demo')==='battle'){endTurn(); for(let i=0;i<400;i++) step(1/60);}}
+  const dm=q.get('demo');
+  if(dm){ newRun('alchemist','FOX'); muted=true;
+    const g=S.model.grid; for(const row of g) row.fill(null);
+    const put=(w,r,c,down)=>{for(let i=0;i<w.length;i++) g[r+(down?i:0)][c+(down?0:i)]={ch:w[i]};};
+    put('FOX',1,1,false); put('BONE',0,2,true); put('TIED',3,0,false);
+    g[1][3].gem='ruby';
+    S.model.pieces.push({id:'kindling',lvl:2,shape:[[0,0],[1,0],[1,1]],r:2,c:2},{id:'haste',lvl:1,shape:SH.I3,r:1,c:1});
+    S.bench[0]={t:'L',ch:'S'}; S.bench[1]={t:'P',id:'toxin',lvl:1,shape:SH.I2}; S.bench[2]={t:'G',id:'emerald'};
+    S.round=5; S.gold=17; S.rules=['wildfire']; rollShop(); dirty=true;
+    if(dm==='rule'){S.ruleOffer=offerRules();}
+    if(dm==='battle'||dm==='result'){endTurn(); for(let i=0;i<60*5;i++) step(1/60); if(dm==='result'){skipFight(); finishFight();}}}
   let last=performance.now();
   const frame=now=>{const dt=Math.min(.05,(now-last)/1000); last=now; shake=Math.max(0,shake-dt*30);
     if(screen==='battle'&&fight&&!howto){for(let i=0;i<speed;i++) step(dt); if(fight.done&&fight.t-fight.endT>1.2) finishFight();}
