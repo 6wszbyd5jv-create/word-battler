@@ -1,6 +1,6 @@
 # Word Battler: autobattler research and redesign proposal
 
-Written 2026-12-29. Nothing here is built yet. This is a plan for Noah to approve or change.
+Written 2026-12-29. Noah approved the whole plan, and version 2 builds all of it (see README.md for the exact numbers). Balance is a first pass from AI-vs-AI fights.
 Content from sources was rephrased for compliance with licensing restrictions.
 
 ## Part 1: What the best autobattlers do
