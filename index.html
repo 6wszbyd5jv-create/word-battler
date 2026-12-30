@@ -34,12 +34,12 @@ const isWord=s=>HAS_WORDS&&WORDS.has(s.toLowerCase());
 // Colors. Internal keys stay from v2. Attacks: strike=Red, flame=Orange, venom=Green, spark=Blue. Defenses: ward=Yellow, bloom=Pink.
 // Same-color letters that touch (up, down, left, right) form one group, and each group fires as one.
 const SCHOOLS={
-strike:{n:'Red',col:'#e8463a',d:'Hits',role:'Attack',cd:2.5,fx:[['dmg',.7]],act:'Attack. Hits the enemy right away.'},
-flame:{n:'Orange',col:'#f08218',d:'Burn',role:'Attack',cd:3,fx:[['burn',.42]],act:'Attack. Sets the enemy on fire. Burn is fast, then fades. While they burn, their healing is cut.'},
-venom:{n:'Green',col:'#38b848',d:'Poison',role:'Attack',cd:3.5,fx:[['poison',.13]],act:'Attack. Poison stacks up, never fades, and goes right through Shield.'},
-spark:{n:'Blue',col:'#3a7ef0',d:'Ice',role:'Attack',cd:3,fx:[['dmg',.7],['slow',2]],act:'Attack. An ice shot that hits and slows one enemy group.'},
-ward:{n:'Yellow',col:'#e8c020',d:'Shield',role:'Defense',cd:3,fx:[['shield',1.1]],act:'Defense. Gives you a Shield that soaks up hits and half of any Burn.'},
-bloom:{n:'Pink',col:'#e650b0',d:'Heal',role:'Defense',cd:3.5,fx:[['heal',1.7]],act:'Defense. Heals you and washes off Poison and Burn.'},
+strike:{n:'Red',col:'#e8463a',d:'Hits',role:'Attack',cd:1.2,fx:[['dmg',.34]],act:'Attack. Hits the enemy right away.'},
+flame:{n:'Orange',col:'#f08218',d:'Burn',role:'Attack',cd:4,fx:[['burn',.56]],act:'Attack. Sets the enemy on fire. Burn is fast, then fades. While they burn, their healing is cut.'},
+venom:{n:'Green',col:'#38b848',d:'Poison',role:'Attack',cd:6,fx:[['poison',.24]],act:'Attack. Poison stacks up, never fades, and goes right through Shield.'},
+spark:{n:'Blue',col:'#3a7ef0',d:'Ice',role:'Attack',cd:2,fx:[['dmg',.42],['slow',1.4]],act:'Attack. An ice shot that hits and slows one enemy group.'},
+ward:{n:'Yellow',col:'#e8c020',d:'Shield',role:'Defense',cd:4.5,fx:[['shield',1.65]],act:'Defense. Gives you a Shield that soaks up hits and half of any Burn.'},
+bloom:{n:'Pink',col:'#e650b0',d:'Heal',role:'Defense',cd:5.5,fx:[['heal',2.67]],act:'Defense. Heals you and washes off Poison and Burn.'},
 };const COLOR_KEYS=Object.keys(SCHOOLS);
 const BEATS={};
 // Reactions: when two groups of these colors touch, both get an extra effect.
@@ -443,7 +443,7 @@ function fire(me,foe,w,isRepeat){
   if(st.chargeX){note('charge',0,null,{words:w.links}); for(const lw of w.links) charge(lw,st.chargeX);}
   for(const r of w.reacts||[]){const ra=st.reactAmp*cm;
     if(r.key==='flame+venom'){ if(w.school==='flame') applyPoison(me,foe,w,.04*m*ra); else applyBurn(me,foe,w,.13*m*ra);}
-    else if(r.key==='flame+spark') hit(me,foe,w,.1*m*ra);
+    else if(r.key==='flame+spark') hit(me,foe,w,(w.school==='flame'?.1:.04)*m*ra);
     else if(r.key==='bloom+venom'&&w.school==='venom') heal(me,w,.35*m*ra);
     else if(r.key==='bloom+ward'&&w.school==='ward') heal(me,w,.2*m*ra);}
   for(const lw of w.links){const p=lw.st.pass; if(!p) continue;
