@@ -713,14 +713,15 @@ function partsReport(N){
 
 // ---------- group looks: a themed outline around each color group, reaction sparks, big-group shine ----------
 const boardPower=f=>Math.round(f.words.reduce((s,w)=>s+w.st.m,0));
-function motif(k,x,y,nx,ny,sz,T,i){ // nx,ny = outward direction
+let TINT=null;
+function motif(k,x,y,nx,ny,sz,T,i){ // nx,ny = outward direction; TINT overrides fill colors
   const ang=Math.atan2(ny,nx); ctx.save(); ctx.translate(x,y); ctx.rotate(ang);
-  if(k==='venom'){ctx.fillStyle=i%2?'#3fbf4a':'#2a8a34'; ctx.beginPath(); ctx.ellipse(sz*.5,(i%2?-1:1)*sz*.3,sz*.55,sz*.25,(i%2?-.6:.6),0,7); ctx.fill();}
-  else if(k==='spark'){ctx.fillStyle='#dff4ff'; ctx.strokeStyle='#5a9ae8'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(sz*.9,0); ctx.lineTo(0,-sz*.28); ctx.lineTo(0,sz*.28); ctx.closePath(); ctx.fill(); ctx.stroke();}
-  else if(k==='flame'){const f=1+Math.sin(T*9+i*1.7)*.25; ctx.fillStyle=i%2?'#ffb030':'#ff6a18'; ctx.beginPath(); ctx.moveTo(sz*f,0); ctx.quadraticCurveTo(sz*.2,-sz*.4,0,-sz*.25); ctx.lineTo(0,sz*.25); ctx.quadraticCurveTo(sz*.2,sz*.4,sz*f,0); ctx.fill();}
-  else if(k==='strike'){ctx.fillStyle='#a8231a'; ctx.beginPath(); ctx.moveTo(sz*.75,0); ctx.lineTo(0,-sz*.2); ctx.lineTo(0,sz*.2); ctx.closePath(); ctx.fill();}
-  else if(k==='bloom'){ctx.fillStyle=i%2?'#ff9ad8':'#e650b0'; ctx.beginPath(); ctx.arc(sz*.35,0,sz*.3,0,7); ctx.fill(); ctx.fillStyle='#ffe066'; ctx.beginPath(); ctx.arc(sz*.35,0,sz*.1,0,7); ctx.fill();}
-  else if(k==='ward'){ctx.fillStyle='#f5d43a'; ctx.strokeStyle='#8a6a10'; ctx.lineWidth=1; ctx.beginPath(); ctx.roundRect(0,-sz*.3,sz*.45,sz*.6,sz*.12); ctx.fill(); ctx.stroke();}
+  if(k==='venom'){ctx.fillStyle=TINT||(i%2?'#3fbf4a':'#2a8a34'); ctx.beginPath(); ctx.ellipse(sz*.5,(i%2?-1:1)*sz*.3,sz*.55,sz*.25,(i%2?-.6:.6),0,7); ctx.fill();}
+  else if(k==='spark'){ctx.fillStyle=TINT||('#dff4ff'); ctx.strokeStyle='#5a9ae8'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(sz*.9,0); ctx.lineTo(0,-sz*.28); ctx.lineTo(0,sz*.28); ctx.closePath(); ctx.fill(); ctx.stroke();}
+  else if(k==='flame'){const f=1+Math.sin(T*9+i*1.7)*.25; ctx.fillStyle=TINT||(i%2?'#ffb030':'#ff6a18'); ctx.beginPath(); ctx.moveTo(sz*f,0); ctx.quadraticCurveTo(sz*.2,-sz*.4,0,-sz*.25); ctx.lineTo(0,sz*.25); ctx.quadraticCurveTo(sz*.2,sz*.4,sz*f,0); ctx.fill();}
+  else if(k==='strike'){ctx.fillStyle=TINT||('#a8231a'); ctx.beginPath(); ctx.moveTo(sz*.75,0); ctx.lineTo(0,-sz*.2); ctx.lineTo(0,sz*.2); ctx.closePath(); ctx.fill();}
+  else if(k==='bloom'){ctx.fillStyle=TINT||(i%2?'#ff9ad8':'#e650b0'); ctx.beginPath(); ctx.arc(sz*.35,0,sz*.3,0,7); ctx.fill(); ctx.fillStyle=TINT||('#ffe066'); ctx.beginPath(); ctx.arc(sz*.35,0,sz*.1,0,7); ctx.fill();}
+  else if(k==='ward'){ctx.fillStyle=TINT||('#f5d43a'); ctx.strokeStyle='#8a6a10'; ctx.lineWidth=1; ctx.beginPath(); ctx.roundRect(0,-sz*.3,sz*.45,sz*.6,sz*.12); ctx.fill(); ctx.stroke();}
   ctx.restore();
 }
 // outline every outer edge of a group's letters, with motifs pointing out
@@ -730,40 +731,32 @@ function drawWordFrames(f,ox,oy,cs){
     const col=SCHOOLS[g.school].col, str=g.st.m/maxM, set=new Set(g.cells.map(c=>c.r+','+c.c)), n=g.cells.length;
     const glow=Math.min(1,.25+n*.12), pad=2, lw=2+3*str+Math.min(4,n*.5);
     for(const cl of g.cells) rr(ox+cl.c*cs+1,oy+cl.r*cs+1,cs-2,cs-2,cs*.16,col+(n>=3?'48':'28'));
-    ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.globalAlpha=.45+.5*glow; ctx.lineCap='round'; ctx.beginPath();
     const edges=[];
-    // an edge that faces a touching group of another color is drawn later as a blended "seam"
+    // the outline runs around the whole crossword shape; where a different-color group touches,
+    // the color fades: own color at the middle of the letter, the mix of both at the boundary
     const partner=(r,c)=>{const y=f.cells.get(r+','+c); if(!y) return null; return g.links.find(h=>h.cells.includes(y))||null;};
-    for(const cl of g.cells){const x=ox+cl.c*cs, y=oy+cl.r*cs;
-      if(!set.has((cl.r-1)+','+cl.c)&&!partner(cl.r-1,cl.c)) edges.push([x-pad,y-pad,x+cs+pad,y-pad,0,-1]);
-      if(!set.has((cl.r+1)+','+cl.c)&&!partner(cl.r+1,cl.c)) edges.push([x-pad,y+cs+pad,x+cs+pad,y+cs+pad,0,1]);
-      if(!set.has(cl.r+','+(cl.c-1))&&!partner(cl.r,cl.c-1)) edges.push([x-pad,y-pad,x-pad,y+cs+pad,-1,0]);
-      if(!set.has(cl.r+','+(cl.c+1))&&!partner(cl.r,cl.c+1)) edges.push([x+cs+pad,y-pad,x+cs+pad,y+cs+pad,1,0]);}
-    for(const e of edges){ctx.moveTo(e[0],e[1]); ctx.lineTo(e[2],e[3]);} ctx.stroke(); ctx.globalAlpha=1; ctx.lineCap='butt';
+    const mixAt=(r,c)=>{const h=partner(r,c); return h?mixCol(col,SCHOOLS[h.school].col):col;};
+    for(const cl of g.cells){const x=ox+cl.c*cs, y=oy+cl.r*cs, L=mixAt(cl.r,cl.c-1), R=mixAt(cl.r,cl.c+1), U=mixAt(cl.r-1,cl.c), D=mixAt(cl.r+1,cl.c);
+      if(!set.has((cl.r-1)+','+cl.c)&&!partner(cl.r-1,cl.c)) edges.push([x-pad,y-pad,x+cs+pad,y-pad,0,-1,L,R]);
+      if(!set.has((cl.r+1)+','+cl.c)&&!partner(cl.r+1,cl.c)) edges.push([x-pad,y+cs+pad,x+cs+pad,y+cs+pad,0,1,L,R]);
+      if(!set.has(cl.r+','+(cl.c-1))&&!partner(cl.r,cl.c-1)) edges.push([x-pad,y-pad,x-pad,y+cs+pad,-1,0,U,D]);
+      if(!set.has(cl.r+','+(cl.c+1))&&!partner(cl.r,cl.c+1)) edges.push([x+cs+pad,y-pad,x+cs+pad,y+cs+pad,1,0,U,D]);}
+    ctx.lineWidth=lw; ctx.globalAlpha=.45+.5*glow; ctx.lineCap='round';
+    for(const e of edges){let st=col; if(e[6]!==col||e[7]!==col){st=ctx.createLinearGradient(e[0],e[1],e[2],e[3]); st.addColorStop(0,e[6]); st.addColorStop(.5,col); st.addColorStop(1,e[7]);}
+      ctx.strokeStyle=st; ctx.beginPath(); ctx.moveTo(e[0],e[1]); ctx.lineTo(e[2],e[3]); ctx.stroke();}
+    ctx.globalAlpha=1; ctx.lineCap='butt';
     const sz=cs*.14+cs*.1*str+Math.min(cs*.12,n*cs*.015); let i=0;
-    for(const e of edges){const k=Math.max(1,Math.round(cs/Math.max(10,cs*.34))); for(let j=0;j<k;j++){const u=(j+.5)/k; motif(g.school,e[0]+(e[2]-e[0])*u,e[1]+(e[3]-e[1])*u,e[4],e[5],sz,T,i++);}}}
-}
-function mixCol(a,b){const p=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)), x=p(a), y=p(b); return '#'+x.map((v,i)=>Math.round((v+y[i])/2).toString(16).padStart(2,'0')).join('');}
+    for(const e of edges){const k=Math.max(1,Math.round(cs/Math.max(10,cs*.34))); for(let j=0;j<k;j++){const u=(j+.5)/k;
+        TINT=u>.5&&e[7]!==col&&(u-.5)*2>.5?e[7]:u<.5&&e[6]!==col&&(.5-u)*2>.5?e[6]:null;
+        motif(g.school,e[0]+(e[2]-e[0])*u,e[1]+(e[3]-e[1])*u,e[4],e[5],sz,T,i++); TINT=null;}}}
+}function mixCol(a,b){const p=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)), x=p(a), y=p(b); return '#'+x.map((v,i)=>Math.round((v+y[i])/2).toString(16).padStart(2,'0')).join('');}
 function drawWordShine(f,ox,oy,cs){
   const T=performance.now()/1000;
   // big groups (5+) pulse brighter
   for(const g of f.words){ if(g.cells.length<5) continue; const a=.18+.14*Math.sin(T*3+g.cells.length);
     for(const cl of g.cells) rr(ox+cl.c*cs+3,oy+cl.r*cs+3,cs-6,cs-6,cs*.14,`rgba(255,255,255,${a})`);}
   // stars on combined letters
-  // seams: where two different-color groups touch, the border between them is both colors blended.
-  // Reacting pairs glow and pulse; other pairs get a plain blended line.
-  const done=new Set();
-  for(const g of f.words) for(const h of g.links){
-    const react=!!REACT[reactKey(g.school,h.school)], col=mixCol(SCHOOLS[g.school].col,SCHOOLS[h.school].col);
-    for(const a of g.cells) for(const b of h.cells){ if(Math.abs(a.r-b.r)+Math.abs(a.c-b.c)!==1) continue; const k2=[a.r,a.c,b.r,b.c].sort().join(); if(done.has(k2)) continue; done.add(k2);
-      let x0,y0,x1,y1; if(a.r===b.r){const xc=ox+Math.max(a.c,b.c)*cs; x0=x1=xc; y0=oy+a.r*cs+2; y1=y0+cs-4;} else {const yc=oy+Math.max(a.r,b.r)*cs; y0=y1=yc; x0=ox+a.c*cs+2; x1=x0+cs-4;}
-      const p=react?.7+.3*Math.sin(T*6+a.r*2+a.c):1;
-      if(react){ctx.strokeStyle=col; ctx.globalAlpha=.4*p; ctx.lineWidth=20; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke(); ctx.globalAlpha=1;}
-      ctx.strokeStyle='#120c10'; ctx.lineWidth=react?11:9; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke(); ctx.strokeStyle=col; ctx.lineWidth=react?8:6; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
-      if(react){ctx.strokeStyle=`rgba(255,255,255,${.5*p})`; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();}
-      ctx.lineCap='butt';}}
-}
-function bonusChips(st){const c=[]; if(st.match>1) c.push(['size x'+r1(st.sizeF),'#ffffff']); if(st.lenF>1.02) c.push(['words x'+r1(st.lenF),'#ffd75e']);
+}function bonusChips(st){const c=[]; if(st.match>1) c.push(['size x'+r1(st.sizeF),'#ffffff']); if(st.lenF>1.02) c.push(['words x'+r1(st.lenF),'#ffd75e']);
   if(st.crosses) c.push([st.crosses+' cross','#e8e8ff']); if(st.stars) c.push(['★'.repeat(Math.min(4,st.stars)),'#ffe066']); if(st.pieces.length) c.push([st.pieces.length+' piece'+(st.pieces.length>1?'s':''),'#c9b6ff']); return c;}
 
 // ---------- drawing ----------
@@ -882,23 +875,23 @@ function drawShop(){
     y+=16; for(const l of wrap(fxSummary(st)+(g.reacts.length?'  Â·  '+g.reacts.map(r=>r.n).join(', '):''),wp.w-146,'12px Georgia')){txt(l,wp.x+130,y,'12px Georgia','#a9a196'); y+=15;} y+=6;}  const dp={x:984,y:76,w:376,h:404}; rr(dp.x,dp.y,dp.w,dp.h,12,'#24222b','#3a3744'); drawDetail(dp);
   // shop row
   rr(32,492,1336,132,12,'#24222b','#3a3744');
-  txt('Letters',44,506,'bold 14px Georgia','#cfc6b3'); txt('Extras',536,506,'bold 14px Georgia','#cfc6b3'); txt('click or drag to buy  ·  lock keeps it',1072,506,'12px Georgia','#8f887c','right');
+  txt('Letters',44,506,'bold 14px Georgia','#cfc6b3'); txt('Extras',536,506,'bold 14px Georgia','#cfc6b3'); txt('click or drag to buy  ·  right-click to freeze for next round',1072,506,'12px Georgia','#8f887c','right');
   const priceTxt=(it,x,y,align)=>{const p=priceOf(it); txt((it.sale?'SALE ':'')+p+' gold',x,y,'bold 13px Georgia',S.gold>=p?(it.sale?'#7fe08a':'#ffd75e'):'#7d7462',align);};
   S.shop.L.forEach((it,i)=>{const r=LSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#2a2832',it&&it.frozen?'#7fd0ff':'#3a3744');
     if(!it||(drag&&drag.src==='shopL'&&drag.idx===i)) return;
-    tile(r.x+8,r.y+10,56,it.ch,{col:it.col,col2:it.col2}); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen);});
+    tile(r.x+8,r.y+10,56,it.ch,{col:it.col,col2:it.col2}); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen); if(it.frozen) frostOver(r);});
   for(let i=S.shop.L.length;i<6;i++){const r=LSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#201f26'); txt('Round 4',r.x+r.w/2,r.y+r.h/2,'12px Georgia','#5c5866','center');}
   S.shop.P.forEach((it,i)=>{const r=PSLOT(i); rr(r.x,r.y,r.w,r.h,10,'#2a2832',it&&it.frozen?'#7fd0ff':'#3a3744');
     if(!it||(drag&&drag.src==='shopP'&&drag.idx===i)) return; const d=PIECE[it.id];
     mini(SH[d.shape],d.color,r.x+12,r.y+34,14); txt(d.name,r.x+12,r.y+16,'bold 15px Georgia',d.color,'left');
     txt(d.writer?WRITERS[d.writer].n:'Tier '+d.tier,r.x+r.w-30,r.y+16,'11px Georgia',d.writer?WRITERS[d.writer].col:'#8f887c','right');
-    priceTxt(it,r.x+r.w-8,r.y+r.h-13,'right'); lockIcon(LOCK(r),it.frozen);});
+    priceTxt(it,r.x+r.w-8,r.y+r.h-13,'right'); lockIcon(LOCK(r),it.frozen); if(it.frozen) frostOver(r);});
 
   {const r=CSLOT, it=S.shop.C; rr(r.x,r.y,r.w,r.h,10,'#2a2832',it&&it.frozen?'#7fd0ff':'#3a3744');
-    if(it&&!(drag&&drag.src==='shopC')){paintIcon(r.x+r.w/2,r.y+38,it.col); txt(colName(it.col)+' paint',r.x+r.w/2,r.y+66,'bold 12px Georgia',SCHOOLS[it.col].col,'center'); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen);}}
+    if(it&&!(drag&&drag.src==='shopC')){paintIcon(r.x+r.w/2,r.y+38,it.col); txt(colName(it.col)+' paint',r.x+r.w/2,r.y+66,'bold 12px Georgia',SCHOOLS[it.col].col,'center'); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen); if(it.frozen) frostOver(r);}}
   {const r=GSLOT, it=S.shop.G; rr(r.x,r.y,r.w,r.h,10,it?'#2a2832':'#201f26',it&&it.frozen?'#7fd0ff':'#3a3744');
     if(!it) txt('Gems: R2',r.x+r.w/2,r.y+r.h/2,'12px Georgia','#5c5866','center');
-    else if(!(drag&&drag.src==='shopG')){gemIcon(r.x+r.w/2,r.y+40,16,it.id); txt(GEMS[it.id].n,r.x+r.w/2,r.y+66,'bold 12px Georgia',GEMS[it.id].col,'center'); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen);}}
+    else if(!(drag&&drag.src==='shopG')){gemIcon(r.x+r.w/2,r.y+40,16,it.id); txt(GEMS[it.id].n,r.x+r.w/2,r.y+66,'bold 12px Georgia',GEMS[it.id].col,'center'); priceTxt(it,r.x+r.w/2,r.y+r.h-13,'center'); lockIcon(LOCK(r),it.frozen); if(it.frozen) frostOver(r);}}
   btn(REROLLB.x,REROLLB.y,REROLLB.w,REROLLB.h,'Reroll  '+rerollCost()+'g',reroll,'#45424f','#f3ead7','bold 17px Georgia',S.gold>=rerollCost());
   rr(1226,520,130,96,10,'#2a2832','#6b5a20'); txt(String(S.gold),1291,552,'bold 34px Georgia','#ffd75e','center');
   txt(`gold · next +${incomeNext()}`,1291,584,'12px Georgia','#b39b55','center'); txt(`(${baseIncome(S.round+1)} + ${interest()} interest)`,1291,600,'11px Georgia','#8f7f45','center');
@@ -916,7 +909,7 @@ function drawShop(){
   txt('Sell',SELL.x+SELL.w/2,SELL.y+40,'bold 18px Georgia','#e6a3a3','center');
   txt(drag&&!drag.src.startsWith('shop')?'+'+sellValue(drag.item)+' gold':'drag here',SELL.x+SELL.w/2,SELL.y+68,'13px Georgia','#c98b8b','center');
   btn(ENDB.x,ENDB.y,ENDB.w,ENDB.h,performance.now()-fightWarn<5000?'FIGHT ANYWAY':'FIGHT',endTurn,'#b8452f','#fff',performance.now()-fightWarn<5000?'bold 22px Georgia':'bold 30px Georgia',!S.ruleOffer);
-  txt('Right-drag: pick a group  ·  R / F: turn or flip a piece  ·  Click a glowing edge: more room  ·  Enter: Fight',40,790,'13px Georgia','#8f887c');
+  txt('Right-click shop item: freeze  ·  Right-drag: pick a group  ·  R / F: turn or flip a piece  ·  Click a glowing edge: more room  ·  Enter: Fight',40,790,'13px Georgia','#8f887c');
   if(drag){ if(drag.item.t==='L') tile(mx-28,my-28,56,drag.item.ch,{hl:true,gem:drag.item.gem,col:drag.item.col,col2:drag.item.col2,star:drag.item.star});
     else if(drag.item.t==='C') paintIcon(mx,my,drag.item.col);
     else if(drag.item.t==='G') gemIcon(mx,my,16,drag.item.id);
@@ -934,6 +927,14 @@ function drawRuleOffer(){
     wrap(R.d,240,'17px Georgia').forEach((l,k)=>txt(l,x+145,y+110+k*26,'17px Georgia','#e8dfcc','center'));});
   btn(LW/2-90,560,180,46,S.ruleRerolled?'No rerolls left':'Reroll (free)',()=>{S.ruleOffer=offerRules();S.ruleRerolled=true;save();},'#45424f','#f3ead7','bold 16px Georgia',!S.ruleRerolled);
 }
+function shopItemAt(){ if(!S||!S.shop) return null;
+  for(let i=0;i<S.shop.L.length;i++) if(S.shop.L[i]&&inside(LSLOT(i))) return S.shop.L[i];
+  for(let i=0;i<S.shop.P.length;i++) if(S.shop.P[i]&&inside(PSLOT(i))) return S.shop.P[i];
+  if(S.shop.G&&inside(GSLOT)) return S.shop.G; if(S.shop.C&&inside(CSLOT)) return S.shop.C; return null;}
+function frostOver(r){ // icy cover on a frozen shop slot
+  rr(r.x+2,r.y+2,r.w-4,r.h-4,9,'rgba(170,220,255,.28)','#bfe8ff',2);
+  ctx.strokeStyle='rgba(255,255,255,.75)'; ctx.lineWidth=1.5; const cx=r.x+12, cy=r.y+12; ctx.beginPath();
+  for(let k=0;k<3;k++){const a=k*Math.PI/3; ctx.moveTo(cx-Math.cos(a)*7,cy-Math.sin(a)*7); ctx.lineTo(cx+Math.cos(a)*7,cy+Math.sin(a)*7);} ctx.stroke();}
 function lockIcon(r,on){rr(r.x,r.y,r.w,r.h,5,on?'#2b6b8f':'#33313b',on?'#9fd8ff':'#4a4753',1);
   ctx.strokeStyle=on?'#dff4ff':'#8f887c';ctx.lineWidth=2;ctx.beginPath();ctx.arc(r.x+r.w/2,r.y+8,4,Math.PI,0);ctx.stroke();
   ctx.fillStyle=on?'#dff4ff':'#8f887c';ctx.fillRect(r.x+r.w/2-5,r.y+8,10,7);}
@@ -1344,7 +1345,7 @@ if(typeof document!=='undefined'){
   cv.addEventListener('mousemove',toL);
   cv.addEventListener('contextmenu',e=>{e.preventDefault(); if(drag&&drag.item.t==='P') drag.item.shape=rotShape(drag.item.shape);});
   cv.addEventListener('mousedown',e=>{toL(e);
-    if(e.button===2&&!drag&&!howto&&screen==='shop'&&S&&!S.ruleOffer){selBox={x0:mx,y0:my}; return;}
+    if(e.button===2&&!drag&&!howto&&screen==='shop'&&S&&!S.ruleOffer){const it=shopItemAt(); if(it){it.frozen=!it.frozen; snd(it.frozen?1200:500,.08,'triangle',.04); save(); return;} selBox={x0:mx,y0:my}; return;}
     if(e.button!==0) return;
     if(!howto&&screen==='shop'&&!drag&&shopMouseDown()) return;
     for(const b of buttons.slice().reverse()) if(inside(b)){b.on(); dirty=true; return;}});
@@ -1455,6 +1456,7 @@ if(typeof document!=='undefined'){
     S.bench[0]={t:'L',ch:'S'}; S.bench[1]={t:'P',id:'toxin',lvl:1,shape:SH.I2}; S.bench[2]={t:'G',id:'emerald'};
     S.round=5; S.gold=17; S.rules=['wildfire']; rollShop(); dirty=true;
     if(dm==='rule'){S.ruleOffer=offerRules();}
+    if(dm==='shop'){S.shop.L[1].frozen=true; S.shop.P[0].frozen=true;}
     if(dm==='select'){sel=new Set(['1,1','1,2','1,3']); selBox={x0:120,y0:120}; mx=360; my=200;}
     if(dm==='battle'||dm==='result'){endTurn(); for(let i=0;i<60*5;i++) step(1/60); if(dm==='result'){skipFight(); finishFight();}}}
   let last=performance.now();
