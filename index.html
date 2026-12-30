@@ -1100,7 +1100,7 @@ function shopMouseDown(){
     if(inside(LOCK(r))){it.frozen=!it.frozen; save(); return true;}
     if(S.gold<priceOf(it)){flash('Not enough gold'); return true;}
     startDrag(src,idx,make()); drag.shopItem=it; return true;};
-  for(let i=0;i<S.shop.L.length;i++){const it=S.shop.L[i]; if(tryShop(it,LSLOT(i),'shopL',i,()=>({t:'L',ch:it.ch}))) return true;}
+  for(let i=0;i<S.shop.L.length;i++){const it=S.shop.L[i]; if(tryShop(it,LSLOT(i),'shopL',i,()=>({t:'L',ch:it.ch,col:it.col}))) return true;}
   for(let i=0;i<S.shop.P.length;i++){const it=S.shop.P[i]; if(tryShop(it,PSLOT(i),'shopP',i,()=>({t:'P',id:it.id,lvl:1,shape:SH[PIECE[it.id].shape].map(p=>p.slice())}))) return true;}
   if(S.shop.G&&tryShop(S.shop.G,GSLOT,'shopG',0,()=>({t:'G',id:S.shop.G.id}))) return true;
   if(S.shop.C&&tryShop(S.shop.C,CSLOT,'shopC',0,()=>({t:'C',col:S.shop.C.col}))) return true;
@@ -1143,7 +1143,8 @@ if(typeof document!=='undefined'){
       const g=S.model.grid; const cRow=2, c0=Math.floor((S.gw-3)/2);
       ok(g[cRow][c0].ch==='C','starter placed');
       S.shop.L[0]={t:'L',ch:'S',frozen:false,sale:false}; S.shop.P[0]={t:'P',id:'haste',frozen:false,sale:false}; S.gold=30;
-      at(LSLOT(0)); press(); release(); ok(S.bench[0]&&S.bench[0].ch==='S'&&S.gold===28,'click buys a letter to the bench');
+      S.shop.L[0].col='venom'; at(LSLOT(0)); press(); release(); ok(S.bench[0]&&S.bench[0].ch==='S'&&S.gold===28,'click buys a letter to the bench');
+      ok(S.bench[0].col==='venom','bought letter keeps its color');
       at(BSLOT(0)); press(); atCell(cRow,c0+3); release(); ok(g[cRow][c0+3]&&g[cRow][c0+3].ch==='S','drag letter onto grid');
       ok(buildFighter(playerModel()).words.some(w=>w.text==='CATS'),'CATS counts as a word');
       at(PSLOT(0)); press(); atCell(cRow,c0); release(); ok(S.model.pieces.length===1&&S.gold===25,'drag piece from shop onto letters');
