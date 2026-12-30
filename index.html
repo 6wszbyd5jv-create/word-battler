@@ -32,12 +32,12 @@ const isWord=s=>HAS_WORDS&&WORDS.has(s.toLowerCase());
 // Colors. Internal keys stay from v2 (strike=Red, ward=Blue, venom=Green, bloom=Pink, flame=Orange, spark=Yellow).
 // A word's color is the color most of its tiles have. The loop: Blue beats Red beats Pink beats Green beats Blue.
 const SCHOOLS={
-strike:{n:'Red',col:'#e8463a',d:'Hits',cd:2.5,fx:[['dmg',.8]],splash:'hitF',sk:.8,act:'Hits the enemy. Hits cut their healing in half for 3s.'},
-ward:{n:'Blue',col:'#3a7ef0',d:'Shield',cd:3,fx:[['shield',1]],splash:'shieldF',sk:1,act:'Gives you Shield. Shield blocks hits and halves Burn.'},
-venom:{n:'Green',col:'#38b848',d:'Poison',cd:3.5,fx:[['poison',.12]],splash:'poisF',sk:.12,act:'Poisons the enemy. Poison goes through Shield and never fades.'},
-bloom:{n:'Pink',col:'#e650b0',d:'Heal',cd:3.5,fx:[['heal',.9]],splash:'healF',sk:.9,act:'Heals you and washes off 30% of your Poison and Burn.'},
-flame:{n:'Orange',col:'#f08218',d:'Burn',cd:3,fx:[['burn',.3]],splash:'burnF',sk:.3,act:'Burns the enemy. Shield halves Burn, and healing washes it off.'},
-spark:{n:'Yellow',col:'#e8c020',d:'Speed',cd:3.5,fx:[['dmg',.25],['chargeLinks',1]],splash:'spd',sk:.05,act:'A small hit, and words crossing it charge 1s.'},
+strike:{n:'Red',col:'#e8463a',d:'Hits',cd:2.5,fx:[['dmg',.8]],splash:'hitF',sk:.8,act:'Attack. Hits the enemy. Each hit also cuts their healing in half for 3 seconds.'},
+ward:{n:'Blue',col:'#3a7ef0',d:'Shield',cd:3,fx:[['shield',.9],['dmg',.25]],splash:'shieldF',sk:1,act:'Defense. Gives you a Shield that soaks up hits, plus a small hit. Shield also blocks half of any Burn.'},
+venom:{n:'Green',col:'#38b848',d:'Poison',cd:3.5,fx:[['poison',.12]],splash:'poisF',sk:.12,act:'Attack. Poisons the enemy. Poison hurts every second, goes right through Shield, and never wears off.'},
+bloom:{n:'Pink',col:'#e650b0',d:'Heal',cd:3.5,fx:[['heal',.85],['dmg',.2]],splash:'healF',sk:.9,act:'Defense. Heals you, plus a small hit. It also clears away some of the Poison and Burn on you.'},
+flame:{n:'Orange',col:'#f08218',d:'Burn',cd:3,fx:[['burn',.3]],splash:'burnF',sk:.3,act:'Attack. Sets the enemy on fire. Burn hurts a few times, then fades.'},
+spark:{n:'Yellow',col:'#e8c020',d:'Helper',cd:3.5,fx:[['dmg',.25],['chargeLinks',1]],splash:'spd',sk:.05,act:'Helper. A small hit. Words that cross it get their next shot 1 second sooner.'},
 };
 const COLOR_KEYS=Object.keys(SCHOOLS);
 const BEATS={ward:'strike',strike:'bloom',bloom:'venom',venom:'ward'};
@@ -443,8 +443,10 @@ function step(dt){
   if(!fight.done){ stepSide(SP,SE,dt); stepSide(SE,SP,dt);
     const pd=SP.hp<=0, ed=SE.hp<=0;
     if(pd||ed||fight.t>=MAXT){fight.done=true; fight.endT=fight.t;
-      if(ed&&!pd) fight.win=1; else if(pd&&!ed) fight.win=-1; else if(pd&&ed) fight.win=0;
-      else {const a=SP.hp/SP.max,e=SE.hp/SE.max; fight.win=Math.abs(a-e)<.02?0:(a>e?1:-1);}}}
+      if(ed&&!pd) fight.win=1; else if(pd&&!ed) fight.win=-1;
+      else {const a=SP.hp/SP.max,e=SE.hp/SE.max; fight.win=Math.abs(a-e)>=.02&&!(pd&&ed)?(a>e?1:-1):0;
+        // close or both down: whoever did more damage wins, so a draw is rare
+        if(fight.win===0){const dd=s=>s.f.words.reduce((x,w)=>x+dealt(w),0), dp=dd(SP), de=dd(SE); if(Math.abs(dp-de)>=1) fight.win=dp>de?1:-1; else if(Math.abs(SP.shield-SE.shield)>=1) fight.win=SP.shield>SE.shield?1:-1;}}}}
   emit(SP,dt); emit(SE,dt);
   if(!skipping&&fight.t>STORM){let n=(8+(fight.t-STORM)*1.5)*dt; while(n>0){if(Math.random()<n) part({x:rnd(0,LW),y:60,vx:rnd(-20,20),vy:rnd(300,480),life:1.8,sz:rnd(2,4),col:'#1a1030',shape:'drop'}); n-=1;}}
   for(const p of fight.proj){p.t+=dt; if(p.t>0&&(p.kind==='fire'||p.kind==='glob')&&Math.random()<.7){const q=projXY(p); part({x:q.x,y:q.y,vx:rnd(-20,20),vy:rnd(-20,20),life:.35,sz:rnd(2,4),col:p.kind==='fire'?pick(['#ffd060','#ff7020']):'#8fe060',shape:'dot',g:p.kind==='glob'?200:-60});}
@@ -871,7 +873,7 @@ function drawWheel(cx,cy,R,big){
     ctx.fillStyle=sc.col; ctx.strokeStyle='#120c10'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(x,y,nr,0,7); ctx.fill(); ctx.stroke();
     txt(sc.n,x,y-(big?5:0),'bold '+(big?14:11)+'px Georgia','#120c10','center'); if(big) txt(sc.d,x,y+10,'11px Georgia','#120c10','center');});
   if(big){txt('Arrows point at what each color beats.',cx,cy+R+nr+16,'12px Georgia','#a9a196','center');
-    txt('Orange: Burn    Yellow: Speed',cx,cy+R+nr+34,'bold 13px Georgia','#e8dfcc','center');}
+    txt('Orange: Burn    Yellow: Helper',cx,cy+R+nr+34,'bold 13px Georgia','#e8dfcc','center');}
 }
 function colorCounts(f,cx,y,who){const n={}; for(const w of f.words) n[w.school]=(n[w.school]||0)+1;
   const parts=COLOR_KEYS.filter(k=>n[k]).map(k=>[n[k]+' '+SCHOOLS[k].n,SCHOOLS[k].col]); ctx.font='bold 13px Georgia';
@@ -1179,6 +1181,10 @@ if(typeof document!=='undefined'){
       {let rr0=-1,cc0=-1; S.model.grid.forEach((row,ri)=>row.forEach((x,ci)=>{if(x===pr){rr0=ri;cc0=ci;}})); atCell(rr0,cc0);} release();
       ok(pr.col==='bloom'&&S.gold===8,'paint recolors a letter');
       ok(baseIncome(1)===5&&baseIncome(9)===10,'less gold early');
+      {let draws=0,hurt=0; for(let k=0;k<10;k++){const ga=emptyGrid(),gb=emptyGrid(); 'DOG'.split('').forEach((c,i)=>{ga[1][1+i]={t:'L',ch:c,col:'ward'}; gb[1][1+i]={t:'L',ch:['CAT','ZAP','WIN','BOX','MUD'][k%5][i],col:'ward'};});
+        P=buildFighter({grid:ga,pieces:[],rules:[]}); E=buildFighter({grid:gb,pieces:[],rules:[]}); startFight(1); skipping=true; let n=0; while(!fight.done&&n<8000){step(1/30);n++;} skipping=false;
+        if(fight.win===0) draws++; if(SE.inc.hit>0) hurt++;}
+       ok(draws<=1&&hurt===10,'blue vs blue: blue can hurt, and fights rarely draw ('+draws+' draws of 10)');}
     }catch(e){ui.push('ERROR '+e.stack);}
     clearSave(); S=null; screen='menu'; muted=false; P=E=fight=null;
     document.getElementById('out').textContent=selfTest()+'\n'+ui.join('\n');}
