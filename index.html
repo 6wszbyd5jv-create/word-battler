@@ -30,7 +30,7 @@ const HAS_WORDS=typeof WORDS!=='undefined';
 const isWord=s=>HAS_WORDS&&WORDS.has(s.toLowerCase());
 
 // Colors. Internal keys stay from v2 (strike=Red, ward=Blue, venom=Green, bloom=Pink, flame=Orange, spark=Yellow).
-// A word's color is the color most of its tiles have. The loop: Blue beats Red beats Pink beats Green beats Blue.
+// A word's color is the color of its first letter. The loop: Blue beats Red beats Pink beats Green beats Blue.
 const SCHOOLS={
 strike:{n:'Red',col:'#e8463a',d:'Hits',cd:2.5,fx:[['dmg',.7]],splash:'hitF',sk:.8,act:'Attack. Hits the enemy. Each hit also cuts their healing by two thirds for 3 seconds.'},
 ward:{n:'Blue',col:'#3a7ef0',d:'Shield',cd:3,fx:[['shield',.62],['dmg',.55]],splash:'shieldF',sk:1,act:'Defense. Gives you a Shield that soaks up hits, plus a small hit. Shield also blocks half of any Burn.'},
@@ -186,7 +186,7 @@ function wordStats(w,f){
     burnF,poisF,healF,shieldF,hitF,slowF,chargeX,twin:Math.min(.9,twin),crit:Math.min(.9,crit),leech,dotAmp,healAmp,
     pass:0,startCharge,pieces:[...pcs],spd};
 }
-function wordColor(cells){const n={}; for(const c of cells) n[c.col]=(n[c.col]||0)+1; let best=cells[0].col; for(const k in n) if(n[k]>n[best]) best=k; return best;}function buildFighter(model){
+function wordColor(cells){return cells[0].col;}  // the first letter decides what a word doesfunction buildFighter(model){
   const runs=getRuns(model.grid), valid=runs.filter(r=>r.valid), cells=new Map();
   for(const run of valid) for(const [r,c] of run.cells){const k=r+','+c, L=model.grid[r][c];
     if(!cells.has(k)) cells.set(k,{ch:L.ch,col:L.col||'strike',gem:L.gem||null,r,c,mods:{},pids:[]});}
@@ -514,6 +514,12 @@ function offerRules(){const own=new Set(S.rules); const c=RULES.filter(r=>!own.h
 function takeRule(id){S.rules.push(id); if(id==='rich') S.gold=Math.min(GOLD_CAP,S.gold+6); S.ruleOffer=null; dirty=true; save(); snd(660,.12,'triangle',.06); flash(RULE[id].n+' is yours');}
 function endTurn(){
   if(S.ruleOffer) return;
+  // warn once if some letters won't fight; a second press within 5 seconds goes anyway
+  {const pf=buildFighter(playerModel()); let total=0; for(const row of S.model.grid) for(const x of row) if(x) total++;
+   const bad=pf.runs.filter(r=>!r.valid).map(r=>r.text), idle=total-pf.cells.size;
+   if((bad.length||idle>0)&&performance.now()-fightWarn>5000){fightWarn=performance.now();
+     flash((bad.length?'Not words: '+bad.slice(0,3).join(', ')+'. ':'')+idle+' letter'+(idle===1?'':'s')+' won\'t fight. Press Fight again to go anyway.'); return;}
+   fightWarn=-1e9;}
   // long words earn gems
   for(const w of buildFighter(playerModel()).words) if(w.cells.length>=7&&!S.gemWords.includes(w.text)){S.gemWords.push(w.text); const i=firstEmptyBench(); const g={t:'G',id:pick(GEM_IDS)}; if(i>=0){S.bench[i]=g; flash(`${w.text} earned a ${GEMS[g.id].n}!`);}}
   const opp=genOpponent(S.round,S.seed*7919+S.round*104729);
@@ -545,7 +551,7 @@ function continueRun(){
 function reroll(){const c=rerollCost(); if(S.gold<c){flash('Not enough gold');return;} S.gold-=c; S.rerolls++; rollShop(); snd(600,.06,'square',.04,1.5); save();}
 function expand(){if(!canExpand()) return; const c=expandCost(); if(S.gold<c){flash('Not enough gold');return;}
   S.gold-=c; S.expands++; if((S.expands%2===1&&S.gw<MAXC)||S.gh>=MAXR) S.gw++; else S.gh++; snd(500,.1,'triangle',.05,1.6); dirty=true; save();}
-const sellValue=it=>(it.t==='L'||it.ch)?1+(it.gem?1:0):(it.t==='G'||it.t==='C')?1:Math.max(1,Math.floor(PIECE[it.id].cost*(2**(it.lvl-1))/2));
+const sellValue=it=>it.t==='GRP'?it.n:(it.t==='L'||it.ch)?1+(it.gem?1:0):(it.t==='G'||it.t==='C')?1:Math.max(1,Math.floor(PIECE[it.id].cost*(2**(it.lvl-1))/2));
 const firstEmptyBench=()=>S.bench.findIndex(x=>!x);
 function flash(t){msg={t,until:performance.now()+2200};}
 
@@ -731,6 +737,7 @@ function drawShop(){
   for(const {a,b} of rec){let best=null,bd=1e9; for(const [r,c] of pieceCells(a)) for(const [x,y] of pieceCells(b)){const d=Math.abs(r-x)+Math.abs(c-y); if(d<bd){bd=d;best=[r,c,x,y];}}
     const [r,c,x,y]=best; ctx.strokeStyle='#ffe066'; ctx.lineWidth=5; ctx.setLineDash([6,4]); ctx.beginPath(); ctx.moveTo(G.x+(c+.5)*G.cs,G.y+(r+.5)*G.cs); ctx.lineTo(G.x+(y+.5)*G.cs,G.y+(x+.5)*G.cs); ctx.stroke(); ctx.setLineDash([]);}
   if(drag&&drag.item.t==='P') ghostPiece();
+  drawSelection();
   txt(`Your crossword  ${S.gw}x${S.gh}`,40,66,'bold 14px Georgia','#cfc6b3','left','middle');
   // word panel
   const wp={x:566,y:76,w:404,h:404}; rr(wp.x,wp.y,wp.w,wp.h,12,'#24222b','#3a3744');
@@ -740,7 +747,7 @@ function drawShop(){
   let y=wp.y+44;
   for(const {a,b,result} of rec){txt(`${PIECE[a.id].name} + ${PIECE[b.id].name} become ${PIECE[result].name} next round`,wp.x+16,y,'bold 13px Georgia','#ffe066'); y+=20;}
   const runs=[...PF.runs].sort((a,b)=>b.valid-a.valid);
-  if(!runs.length) wrap('Drag letters from the shop onto the grid. Every word across and down must be a real Scrabble word. A word takes the color most of its letters have, and more matching letters make it stronger. Long words and crossings help too.',wp.w-32,'14px Georgia').forEach(l=>{txt(l,wp.x+16,y,'14px Georgia','#b9b1a0');y+=20;});
+  if(!runs.length) wrap('Drag letters from the shop onto the grid. Every word across and down must be a real Scrabble word. A word does what its first letter's color does, and more letters of that color make it stronger. Long words and crossings help too.',wp.w-32,'14px Georgia').forEach(l=>{txt(l,wp.x+16,y,'14px Georgia','#b9b1a0');y+=20;});
   for(const run of runs){ if(y>wp.y+wp.h-30){txt('...',wp.x+16,y,'14px Georgia','#888');break;}
     if(!run.valid){txt(run.text,wp.x+16,y,'bold 15px Georgia','#e5523a'); txt('not a word',wp.x+120,y,'13px Georgia','#c07060'); y+=22; continue;}
     const w=PF.words.find(x=>x.text===run.text&&x.cells[0].r===run.cells[0][0]&&x.cells[0].c===run.cells[0][1]), st=w.st;
@@ -786,8 +793,8 @@ function drawShop(){
   rr(SELL.x,SELL.y,SELL.w,SELL.h,10,drag&&inside(SELL)&&!drag.src.startsWith('shop')?'#5a2f2f':'#2a2630','#8a4b4b');
   txt('Sell',SELL.x+SELL.w/2,SELL.y+40,'bold 18px Georgia','#e6a3a3','center');
   txt(drag&&!drag.src.startsWith('shop')?'+'+sellValue(drag.item)+' gold':'drag here',SELL.x+SELL.w/2,SELL.y+68,'13px Georgia','#c98b8b','center');
-  btn(ENDB.x,ENDB.y,ENDB.w,ENDB.h,'FIGHT',endTurn,'#b8452f','#fff','bold 30px Georgia',!S.ruleOffer);
-  txt('Right-click or R turns a piece, F flips it. Drag a piece off to move it. Letters under a piece are locked. Drop gems and paint on letters. Enter = Fight.',40,790,'13px Georgia','#8f887c');
+  btn(ENDB.x,ENDB.y,ENDB.w,ENDB.h,performance.now()-fightWarn<5000?'FIGHT ANYWAY':'FIGHT',endTurn,'#b8452f','#fff',performance.now()-fightWarn<5000?'bold 22px Georgia':'bold 30px Georgia',!S.ruleOffer);
+  txt('Right-drag a box to pick a group of letters, then drag them together. R turns a piece, F flips it. Drag a piece off to move it. Letters under a piece are locked. Drop gems and paint on letters. Enter = Fight.',40,790,'13px Georgia','#8f887c');
   if(drag){ if(drag.item.t==='L') tile(mx-28,my-28,56,drag.item.ch,{hl:true,gem:drag.item.gem,col:drag.item.col});
     else if(drag.item.t==='C') paintIcon(mx,my,drag.item.col);
     else if(drag.item.t==='G') gemIcon(mx,my,16,drag.item.id);
@@ -818,7 +825,7 @@ function ghostPiece(){
 function letterLines(ch,col='strike'){
   const sc=SCHOOLS[col];
   return [[ch+'  '+PTS[ch]+' points','bold 26px Georgia',sc.col],[sc.n+': '+sc.d,'bold 16px Georgia',sc.col],[sc.act,'14px Georgia','#e8dfcc'],
-    ['A word takes the color most of its tiles have. Each extra tile of that color gives +20% power.','13px Georgia','#c9c1ae'],
+    ['If it starts a word, the whole word does this. Each other letter of the same color in the word gives +20% power.','13px Georgia','#c9c1ae'],
     ['In a word of another color, this tile adds a little '+sc.d+'.','13px Georgia','#c9c1ae']];
 }
 function wordLines(w){const st=w.st,L=[[`${w.text}: ${st.L.n}, every ${st.cd.toFixed(2)}s`,'bold 15px Georgia',SCHOOLS[w.school].col],
@@ -847,7 +854,7 @@ function hovered(){
 function drawDetail(dp){
   const h=hovered(); let L=[];
   if(!h){drawWheel(dp.x+dp.w/2,dp.y+140,78,true);
-    let y=dp.y+336; for(const s of ['A word takes the color most of its letters have. More matching letters = stronger.',
+    let y=dp.y+336; for(const s of ['A word does what its FIRST letter\'s color does. More letters of that color = stronger.',
       'Long words and crossings are strong in any color. Point at anything to learn more.'])
       for(const l of wrap(s,dp.w-32,'14px Georgia')){txt(l,dp.x+16,y,'14px Georgia','#c9c1ae'); y+=20;}
     return;}
@@ -1067,7 +1074,7 @@ function drawHowto(){
   txt('How to play',LW/2,by+40,'bold 32px Georgia','#f3ead7','center');
   const P2=[
    ['Build','Buy letters and drag them onto your grid. Every word across and down must be a real Scrabble word. Letters outside real words do nothing. Buy "Bigger grid" for more room.'],
-   ['Colors','Every letter tile has a color. A word takes the color most of its letters have, and each extra matching letter gives +20% power. Red hits. Blue shields. Green poisons. Pink heals. Orange burns. Yellow speeds up the words it crosses. A letter of another color adds a little of its own color to the word. Paint in the shop recolors a letter.'],
+   ['Colors','Every letter tile has a color. A word does what its FIRST letter's color does, and each other letter of that color in the word gives +20% power. Red hits. Blue shields. Green poisons. Pink heals. Orange burns. Yellow speeds up the words it crosses. A letter of another color adds a little of its own color to the word. Paint in the shop recolors a letter.'],
    ['Power and counters','A word gets stronger from its letters\' Scrabble points, its length, matching colors and crossings. Colors counter each other in a loop: Blue Shield beats Red hits. Red hits cut Pink healing in half. Pink healing washes off Green Poison. Green Poison goes through Blue Shield.'],
    ['Health','Each side has one health bar that grows every round. Shield also halves Burn. Thorns hurt whoever hits you. After 30 seconds the Ink storm hurts both sides more and more.'],
    ['Pieces and gems','Pieces sit on letters and buff the words there. Drop a piece on the same piece to add a star. Some pairs are recipes: leave them touching and they combine next round. Gems go on single letters. A word of 7+ letters earns a free gem.'],
@@ -1150,6 +1157,7 @@ function dropDrag(){
 }
 function shopMouseDown(){
   if(S.ruleOffer) return false;
+  {const c0=boardCell(mx,my); if(c0&&sel.has(c0.r+','+c0.c)) return startGroupDrag(c0); if(sel.size) sel.clear();}
   const tryShop=(it,r,src,idx,make)=>{ if(!it||!inside(r)) return false;
     if(inside(LOCK(r))){it.frozen=!it.frozen; save(); return true;}
     if(S.gold<priceOf(it)){flash('Not enough gold'); return true;}
@@ -1167,6 +1175,42 @@ function shopMouseDown(){
   return false;
 }
 
+// ---------- group select: right-drag a box, then left-drag any selected letter ----------
+let sel=new Set(), selBox=null, fightWarn=-1e9;
+function boxSelect(x0,y0,x1,y1){
+  const G=geom(), a=Math.min(x0,x1), b=Math.max(x0,x1), c=Math.min(y0,y1), d=Math.max(y0,y1);
+  const tiny=b-a<6&&d-c<6; if(!tiny) sel.clear();
+  for(let r=0;r<S.gh;r++) for(let k=0;k<S.gw;k++){ if(!S.model.grid[r][k]||pieceAt(S.model.pieces,r,k)) continue;
+    const tx=G.x+k*G.cs, ty=G.y+r*G.cs, key=r+','+k;
+    if(tiny){ if(a>=tx&&a<tx+G.cs&&c>=ty&&c<ty+G.cs){ if(sel.has(key)) sel.delete(key); else sel.add(key);} }
+    else if(tx+G.cs>a&&tx<b&&ty+G.cs>c&&ty<d) sel.add(key);}
+}
+function startGroupDrag(c){
+  const items=[...sel].map(k=>k.split(',').map(Number)).filter(([r,k])=>S.model.grid[r]&&S.model.grid[r][k]).map(([r,k])=>({r,c:k,L:S.model.grid[r][k]}));
+  if(!items.length){sel.clear(); return false;}
+  for(const it of items) S.model.grid[it.r][it.c]=null;
+  drag={src:'group',item:{t:'GRP',n:items.reduce((s,it)=>s+1+(it.L.gem?1:0),0)},items,ar:c.r,ac:c.c,sx:mx,sy:my,gi:0}; dirty=true; return true;
+}
+function groupFits(d,dr,dc){return d.items.every(it=>{const r=it.r+dr,c=it.c+dc; return r>=0&&c>=0&&r<S.gh&&c<S.gw&&!S.model.grid[r][c]&&!pieceAt(S.model.pieces,r,c);});}
+function dropGroup(){
+  const d=drag, cell=boardCell(mx,my), back=()=>{for(const it of d.items) S.model.grid[it.r][it.c]=it.L;};
+  if(!cell){ if(inside(SELL)){S.gold+=d.item.n; sel.clear(); snd(440,.08,'triangle',.05,.7); flash('Sold '+d.items.length+' letters'); return;} back(); return;}
+  const dr=cell.r-d.ar, dc=cell.c-d.ac;
+  if(!groupFits(d,dr,dc)){back(); if(dr||dc) flash('No room there'); return;}
+  for(const it of d.items) S.model.grid[it.r+dr][it.c+dc]=it.L;
+  sel=new Set(d.items.map(it=>(it.r+dr)+','+(it.c+dc))); snd(520,.05,'triangle',.04);
+}
+function drawSelection(){
+  const G=geom();
+  for(const k of sel){const [r,c]=k.split(',').map(Number); rr(G.x+c*G.cs+1,G.y+r*G.cs+1,G.cs-2,G.cs-2,9,'rgba(255,224,102,.18)','#ffe066',3);}
+  if(selBox){ctx.setLineDash([6,4]); rr(Math.min(selBox.x0,mx),Math.min(selBox.y0,my),Math.abs(mx-selBox.x0),Math.abs(my-selBox.y0),4,'rgba(255,224,102,.08)','#ffe066',2); ctx.setLineDash([]);}
+  if(drag&&drag.src==='group'){const cell=boardCell(mx,my);
+    if(cell){const dr=cell.r-drag.ar, dc=cell.c-drag.ac, ok=groupFits(drag,dr,dc);
+      for(const it of drag.items){const r=it.r+dr,c=it.c+dc; if(r<0||c<0||r>=S.gh||c>=S.gw) continue; ctx.globalAlpha=.85; tile(G.x+c*G.cs,G.y+r*G.cs,G.cs,it.L.ch,{col:it.L.col,gem:it.L.gem}); ctx.globalAlpha=1;
+        rr(G.x+c*G.cs+2,G.y+r*G.cs+2,G.cs-4,G.cs-4,8,null,ok?'#ffffff':'#ff4040',3);}}
+    else for(const it of drag.items) tile(mx+(it.c-drag.ac)*44-22,my+(it.r-drag.ar)*44-22,44,it.L.ch,{col:it.L.col,hl:true});}
+}
+
 // ---------- boot ----------
 if(typeof document!=='undefined'){
   cv=document.getElementById('c'); ctx=cv.getContext('2d');
@@ -1176,14 +1220,18 @@ if(typeof document!=='undefined'){
   const toL=e=>{mx=(e.clientX-OX)/SC; my=(e.clientY-OY)/SC;};
   cv.addEventListener('mousemove',toL);
   cv.addEventListener('contextmenu',e=>{e.preventDefault(); if(drag&&drag.item.t==='P') drag.item.shape=rotShape(drag.item.shape);});
-  cv.addEventListener('mousedown',e=>{toL(e); if(e.button!==0) return;
+  cv.addEventListener('mousedown',e=>{toL(e);
+    if(e.button===2&&!drag&&!howto&&screen==='shop'&&S&&!S.ruleOffer){selBox={x0:mx,y0:my}; return;}
+    if(e.button!==0) return;
     if(!howto&&screen==='shop'&&!drag&&shopMouseDown()) return;
     for(const b of buttons.slice().reverse()) if(inside(b)){b.on(); dirty=true; return;}});
-  addEventListener('mouseup',e=>{if(e.button!==0||!drag) return; toL(e); dropDrag(); drag=null; dirty=true; save();});
+  addEventListener('mouseup',e=>{toL(e);
+    if(e.button===2&&selBox){if(screen==='shop'&&S) boxSelect(selBox.x0,selBox.y0,mx,my); selBox=null; return;}
+    if(e.button!==0||!drag) return; if(drag.src==='group') dropGroup(); else dropDrag(); drag=null; dirty=true; save();});
   addEventListener('keydown',e=>{
     if(drag&&drag.item.t==='P'&&(e.key==='r'||e.key==='R')) drag.item.shape=rotShape(drag.item.shape);
     if(drag&&drag.item.t==='P'&&(e.key==='f'||e.key==='F')) drag.item.shape=flipShape(drag.item.shape);
-    if(e.key==='Escape') howto=false;
+    if(e.key==='Escape'){howto=false; sel.clear();}
     if(!howto&&screen==='shop'&&!drag&&e.key==='Enter') endTurn();
     else if(screen==='battle'&&e.key===' ') skipFight();
     else if(screen==='result'&&(e.key==='Enter'||e.key===' ')) continueRun();
@@ -1233,6 +1281,20 @@ if(typeof document!=='undefined'){
       {let rr0=-1,cc0=-1; S.model.grid.forEach((row,ri)=>row.forEach((x,ci)=>{if(x===pr){rr0=ri;cc0=ci;}})); atCell(rr0,cc0);} release();
       ok(pr.col==='bloom'&&S.gold===8,'paint recolors a letter');
       ok(baseIncome(1)===5&&baseIncome(9)===10,'less gold early');
+      { // group move: box-select a word, drag it down 1 row
+        S.model.pieces=[]; for(const row of S.model.grid) row.fill(null);
+        'DOG'.split('').forEach((ch,i)=>S.model.grid[1][1+i]={t:'L',ch,col:'ward'});
+        const G=geom(); boxSelect(G.x+G.cs*1+3,G.y+G.cs*1+3,G.x+G.cs*4-3,G.y+G.cs*2-3);
+        ok(sel.size===3,'box selects 3 letters');
+        atCell(1,2); shopMouseDown(); ok(drag&&drag.src==='group','drag a selected letter moves the group');
+        atCell(2,2); dropGroup(); drag=null;
+        ok(S.model.grid[2][1]&&S.model.grid[2][1].ch==='D'&&S.model.grid[2][3].ch==='G'&&!S.model.grid[1][1],'group lands one row down');
+        S.model.grid[3][2]={t:'L',ch:'X',col:'ward'}; sel=new Set(['2,1','2,2','2,3']); atCell(2,2); shopMouseDown(); atCell(3,2); dropGroup(); drag=null;
+        ok(S.model.grid[2][1].ch==='D'&&S.model.grid[3][2].ch==='X','blocked group move goes back');
+        S.model.grid[3][2]=null; sel.clear();
+        S.model.grid[4][5]={t:'L',ch:'Q',col:'ward'}; fightWarn=-1e9; S.ruleOffer=null; screen='shop'; endTurn();
+        ok(screen==='shop'&&fightWarn>0,'Fight warns when a letter is not in a word');
+        endTurn(); ok(screen==='battle','second Fight press goes anyway'); skipFight(); finishFight(); screen='shop';}
       {let draws=0,hurt=0; for(let k=0;k<10;k++){const ga=emptyGrid(),gb=emptyGrid(); 'DOG'.split('').forEach((c,i)=>{ga[1][1+i]={t:'L',ch:c,col:'ward'}; gb[1][1+i]={t:'L',ch:['CAT','ZAP','WIN','BOX','MUD'][k%5][i],col:'ward'};});
         P=buildFighter({grid:ga,pieces:[],rules:[]}); E=buildFighter({grid:gb,pieces:[],rules:[]}); startFight(1); skipping=true; let n=0; while(!fight.done&&n<8000){step(1/30);n++;} skipping=false;
         if(fight.win===0) draws++; if(SE.inc.hit>0) hurt++;}
@@ -1265,6 +1327,7 @@ if(typeof document!=='undefined'){
     S.bench[0]={t:'L',ch:'S'}; S.bench[1]={t:'P',id:'toxin',lvl:1,shape:SH.I2}; S.bench[2]={t:'G',id:'emerald'};
     S.round=5; S.gold=17; S.rules=['wildfire']; rollShop(); dirty=true;
     if(dm==='rule'){S.ruleOffer=offerRules();}
+    if(dm==='select'){sel=new Set(['1,1','1,2','1,3']); selBox={x0:120,y0:120}; mx=360; my=200;}
     if(dm==='battle'||dm==='result'){endTurn(); for(let i=0;i<60*5;i++) step(1/60); if(dm==='result'){skipFight(); finishFight();}}}
   let last=performance.now();
   const frame=now=>{const dt=Math.min(.05,(now-last)/1000); last=now; shake=Math.max(0,shake-dt*30);

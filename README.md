@@ -5,7 +5,7 @@ Open `index.html` in a browser. Everything is in that file, plus `words.js` (the
 The research and reasons behind the design are in `DESIGN_RESEARCH.md`.
 
 ## Rules (version 3: colors)
-- **Colors:** every letter tile has a color (Red hits, Blue shields, Green poisons, Pink heals, Orange burns, Yellow speeds up crossing words). A word takes its tiles' main color (tie: first letter). Power = sum of (Scrabble points + 2) x length x (1 + 0.2 per extra matching tile) x crossings (+15% each) x 0.65. Off-color tiles add a small flat effect of their own color. Counter loop: Blue > Red > Pink > Green > Blue. Paint (2 gold) recolors a tile. Income is 5 in round 1, +1 a round up to 10. Letters cost 2/3/4 by points. Saves use key `wb3.run`.
+- **Colors:** every letter tile has a color (Red hits, Blue shields, Green poisons, Pink heals, Orange burns, Yellow speeds up crossing words). A word takes the color of its first letter. Power = sum of (Scrabble points + 2) x length x (1 + 0.2 per extra matching tile) x crossings (+15% each) x 0.65. Off-color tiles add a small flat effect of their own color. Counter loop: Blue > Red > Pink > Green > Blue. Paint (2 gold) recolors a tile. Income is 5 in round 1, +1 a round up to 10. Letters cost 2/3/4 by points. Saves use key `wb3.run`.
 
 ## Older rules (version 2, partly replaced)
 - **Board:** the grid starts at 7 x 5 and grows to 11 x 8 when you buy "Bigger grid" (4 gold, then +2 each time). Every run of 2+ letters across or down must be a Scrabble word. Letters outside real words do nothing.
