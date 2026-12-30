@@ -825,7 +825,7 @@ function drawMenu(){
   txt('Build a crossword. It fights for you.',LW/2,222,'20px Georgia','#b9b1a0','center');
   ['W','O','R','D'].forEach((c,i)=>tile(LW/2-120+i*60,260,56,c,{bg:i<3?'#8e4fc9':null}));
   let y=370;
-  if(hasSave()) {btn(LW/2-140,y,280,56,'Continue run',()=>{try{S=JSON.parse(localStorage.getItem('wb2.run')); dirty=true; if(S.needsAdvance) continueRun(); else screen='shop';}catch(e){clearSave();}},'#3f7a4a','#fff','bold 20px Georgia'); y+=72;}
+  if(hasSave()) {btn(LW/2-140,y,280,56,'Continue run',()=>{try{S=JSON.parse(localStorage.getItem('wb2.run')); for(const row of S.model.grid) for(const L of row) if(L&&!L.t) L.t='L'; for(const b of S.bench) if(b&&b.ch&&!b.t) b.t='L'; dirty=true; if(S.needsAdvance) continueRun(); else screen='shop';}catch(e){clearSave();}},'#3f7a4a','#fff','bold 20px Georgia'); y+=72;}
   btn(LW/2-140,y,280,56,'New run',()=>{writerChoices=Object.keys(WRITERS).sort(()=>Math.random()-.5).slice(0,3); screen='writer';},'#b8452f','#fff','bold 20px Georgia'); y+=72;
   btn(LW/2-140,y,280,56,'How to play',()=>{howto=true;},'#45424f','#f3ead7','bold 20px Georgia'); y+=72;
   btn(LW/2-140,y,280,46,muted?'Sound: off':'Sound: on',()=>{muted=!muted;saveSettings();},'#3b3946','#f3ead7','bold 16px Georgia');
@@ -891,7 +891,7 @@ function draw(){
 }
 
 // ---------- input (shop drag and drop) ----------
-function startDrag(src,idx,item,gi=0,orig=null){drag={src,idx,item,gi,orig,sx:mx,sy:my};}
+function startDrag(src,idx,item,gi=0,orig=null){if(item.ch&&!item.t) item.t='L';drag={src,idx,item,gi,orig,sx:mx,sy:my};}
 function putBench(it){const i=firstEmptyBench(); if(i>=0){S.bench[i]=it;return true;} S.gold+=sellValue(it); flash('Bench full, sold it'); return false;}
 function returnDrag(){
   const d=drag;
