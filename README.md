@@ -56,3 +56,6 @@ Result after tuning: Blue>Red 1.31, Red>Pink 1.34, Pink>Green 1.66, Green>Blue 1
 Blue also beats Pink a little (1.43), so the wheel says so. A Yellow hub word on a Red board wins about 50% against plain Red.
 Planned colors beat random colors on the same letters 73% of the time.
 Numbers: HP is 2.4x the old curve. Red 0.7 hit/2.5s. Blue 0.62 shield + 0.55 hit/3s. Green 0.12 poison/3.5s. Pink 0.8 heal + 0.48 hit/3.5s, and it cleans 0.12 Poison and 0.18 Burn per point healed. Orange 0.45 burn/3s. Yellow 0.45 hit + 1.4s charge to crossing words every 3s. Red's Wound cuts healing to 35%. Healing is halved during the Ink storm. Shield blocks half of Burn.
+
+## Parts balance (2026-12-29)
+Run `index.html?parts&n=8` (about 2 seconds). It gives each piece, Writer and Rule's win-rate gain on the same random board. Target: about 2-4% per gold for pieces, about 8-15% for Writers and Rules. Color-specific parts (Lotus, Catalyst, Toxic Shock, Monk) test low on random boards because they only help one color.
