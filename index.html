@@ -452,7 +452,7 @@ function newRun(writer,starter){
   S={v:2,seed:(Math.random()*1e9)|0,round:1,lives:START_LIVES,trophies:0,gold:INCOME,model:{grid:emptyGrid(),pieces:[]},
      gw:START_W,gh:START_H,expands:0,rerolls:0,writer,rules:[],ruleOffer:null,ruleRerolled:false,gemWords:[],
      bench:Array(BENCH).fill(null),shop:{L:[],P:[],G:null},history:[],best:null,starter,needsAdvance:false,recipeMsg:null};
-  const c0=Math.floor((S.gw-starter.length)/2); for(let i=0;i<starter.length;i++) S.model.grid[2][c0+i]={ch:starter[i]};
+  const c0=Math.floor((S.gw-starter.length)/2); for(let i=0;i<starter.length;i++) S.model.grid[2][c0+i]={t:'L',ch:starter[i]};
   rollShop(); STATS.runs++; saveStats(); save(); dirty=true; screen='shop';
 }
 function offerRules(){const own=new Set(S.rules); const c=RULES.filter(r=>!own.has(r.id)); const out=[]; while(out.length<3&&c.length) out.push(c.splice(Math.random()*c.length|0,1)[0].id); return out;}
@@ -490,7 +490,7 @@ function continueRun(){
 function reroll(){const c=rerollCost(); if(S.gold<c){flash('Not enough gold');return;} S.gold-=c; S.rerolls++; rollShop(); snd(600,.06,'square',.04,1.5); save();}
 function expand(){if(!canExpand()) return; const c=expandCost(); if(S.gold<c){flash('Not enough gold');return;}
   S.gold-=c; S.expands++; if((S.expands%2===1&&S.gw<MAXC)||S.gh>=MAXR) S.gw++; else S.gh++; snd(500,.1,'triangle',.05,1.6); dirty=true; save();}
-const sellValue=it=>it.t==='L'?1+(it.gem?1:0):it.t==='G'?1:Math.max(1,Math.floor(PIECE[it.id].cost*(2**(it.lvl-1))/2));
+const sellValue=it=>(it.t==='L'||it.ch)?1+(it.gem?1:0):it.t==='G'?1:Math.max(1,Math.floor(PIECE[it.id].cost*(2**(it.lvl-1))/2));
 const firstEmptyBench=()=>S.bench.findIndex(x=>!x);
 function flash(t){msg={t,until:performance.now()+2200};}
 
@@ -958,7 +958,7 @@ function shopMouseDown(){
   if(c){const p=pieceAt(S.model.pieces,c.r,c.c);
     if(p){const gi=p.shape.findIndex(([a,b])=>p.r+a===c.r&&p.c+b===c.c); S.model.pieces.splice(S.model.pieces.indexOf(p),1);
       startDrag('board',-1,{t:'P',id:p.id,lvl:p.lvl,shape:p.shape.map(q=>q.slice())},gi,{r:p.r,c:p.c,shape:p.shape}); dirty=true; return true;}
-    const L=S.model.grid[c.r][c.c]; if(L){S.model.grid[c.r][c.c]=null; startDrag('board',-1,L,0,{r:c.r,c:c.c}); dirty=true; return true;}}
+    const L=S.model.grid[c.r][c.c]; if(L){L.t='L'; S.model.grid[c.r][c.c]=null; startDrag('board',-1,L,0,{r:c.r,c:c.c}); dirty=true; return true;}}
   return false;
 }
 
@@ -1020,6 +1020,20 @@ if(typeof document!=='undefined'){
     }catch(e){ui.push('ERROR '+e.stack);}
     clearSave(); S=null; screen='menu'; muted=false; P=E=fight=null;
     document.getElementById('out').textContent=selfTest()+'\n'+ui.join('\n');}
+  if(q.has('fuzz')){ // random drags all over the shop, drawing every step
+    let log=[], n=0;
+    try{ newRun('poet','CAT'); muted=true; S.gold=999;
+      for(n=0;n<4000;n++){
+        mx=rnd(0,LW); my=rnd(60,LH); if(Math.random()<.5){const G=geom(); mx=G.x+rnd(0,S.gw*G.cs); my=G.y+rnd(0,S.gh*G.cs);}
+        if(!drag){ if(!shopMouseDown()) for(const b of buttons.slice().reverse()) if(inside(b)&&b.h<120){b.on();break;} }
+        else {mx=rnd(0,LW); my=rnd(60,LH); if(Math.random()<.6){const G=geom(); mx=G.x+rnd(0,S.gw*G.cs); my=G.y+rnd(0,S.gh*G.cs);} dropDrag(); drag=null; dirty=true;}
+        if(S.ruleOffer) takeRule(S.ruleOffer[0]); if(screen!=='shop'){screen='shop';}
+        draw();
+      }
+      log.push('FUZZ OK '+n);
+    }catch(e){log.push('FUZZ ERROR at step '+n+': '+e.stack);}
+    clearSave(); S=null; screen='menu';
+    document.getElementById('out').textContent=log.join('\n');}
   const dm=q.get('demo');
   if(dm){ newRun('alchemist','FOX'); muted=true;
     const g=S.model.grid; for(const row of g) row.fill(null);
