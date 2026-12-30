@@ -4,7 +4,15 @@ An autobattler built on Word Survivors' letters, inspired by Backpack Battles, t
 Open `index.html` in a browser. Everything is in that file, plus `words.js` (the Scrabble word list).
 The research and reasons behind the design are in `DESIGN_RESEARCH.md`.
 
-## Rules (version 3: colors)
+## Rules (version 4: color groups)
+- **Groups:** same-color letters that touch (up, down, left, right) form one group that fires as one. Only letters in real words count. A letter's value is (Scrabble points + 2) x stars (1 / 1.8 / 2.6) x its longest word's length bonus x 1.5 if two words cross on it (x0.7 for two-color letters). Group power = sum of values x (1 + 0.15 per extra letter) x pieces x 0.65.
+- **Colors:** attacks are Red hits, Orange burn (it also cuts enemy healing to 60%), Green poison (goes through Shield) and Blue ice (a hit that slows one enemy group). Defenses are Yellow shield and Pink heal (it also washes off Poison and Burn). Defenses do no damage, and Fight warns if you have no attack.
+- **Reactions** (`REACT`): touching groups of these pairs get extras: Orange+Green Toxic smoke, Orange+Blue Steam, Red+Yellow Spikes, Pink+Green Leech, Blue+Red Shatter, Pink+Yellow Blessing.
+- **Two-color letters** (12% of shop letters, +1 gold) join both colors' groups. **Combine:** drop the same letter (same colors, same stars) on it to add a star, up to 3.
+- **Run colors:** each run's shop favors 2 attack colors and 1 defense (80%). Starter words have 2 colors.
+- Balance test: `tools\balance.ps1 -n 8` (attack ties 0.85-1.18, defense swap 42-67%, reactions +4 to +23). Parts test: `index.html?parts&n=8`.
+
+## Older rules (version 3, replaced)
 - **Colors:** every letter tile has a color (Red hits, Blue shields, Green poisons, Pink heals, Orange burns, Yellow speeds up crossing words). A word takes the color of its first letter. Power = sum of (Scrabble points + 2) x length x (1 + 0.2 per extra matching tile) x crossings (+15% each) x 0.65. Off-color tiles add a small flat effect of their own color. Counter loop: Blue > Red > Pink > Green > Blue. Paint (2 gold) recolors a tile. Income is 5 in round 1, +1 a round up to 10. Letters cost 2/3/4 by points. Saves use key `wb3.run`.
 
 ## Older rules (version 2, partly replaced)
