@@ -37,7 +37,7 @@ ward:{n:'Blue',col:'#3a7ef0',d:'Shield',cd:3,fx:[['shield',.62],['dmg',.55]],spl
 venom:{n:'Green',col:'#38b848',d:'Poison',cd:3.5,fx:[['poison',.12]],splash:'poisF',sk:.12,act:'Attack. Poisons the enemy. Poison hurts every second, goes right through Shield, and never wears off.'},
 bloom:{n:'Pink',col:'#e650b0',d:'Heal',cd:3.5,fx:[['heal',.8],['dmg',.48]],splash:'healF',sk:.9,act:'Defense. Heals you, plus a small hit. It also clears away some of the Poison and Burn on you.'},
 flame:{n:'Orange',col:'#f08218',d:'Burn',cd:3,fx:[['burn',.45]],splash:'burnF',sk:.45,act:'Attack. Sets the enemy on fire. Burn hurts a few times, then fades.'},
-spark:{n:'Yellow',col:'#e8c020',d:'Helper',cd:3,fx:[['dmg',.45],['chargeLinks',1.8]],splash:'spd',sk:.05,act:'Helper. A small hit. Words that cross it get their next shot 1.8 seconds sooner.'},
+spark:{n:'Yellow',col:'#e8c020',d:'Helper',cd:3,fx:[['dmg',.45],['chargeLinks',1.4]],splash:'spd',sk:.05,act:'Helper. A small hit. Words that cross it get their next shot 1.4 seconds sooner.'},
 };
 const COLOR_KEYS=Object.keys(SCHOOLS);
 const BEATS={ward:'strike',strike:'bloom',bloom:'venom',venom:'ward'};
@@ -633,7 +633,7 @@ function balanceReport(N){
   // Yellow helper: paint the most-crossed word yellow on an all-Red board, fight the all-Red version of the other board
   {let s=0,n=0; for(const round of [3,6,9]) for(let i=0;i<N;i++){const A=genOpponent(round,9001+i*31+round), B=genOpponent(round,7001+i*17+round);
       for(const [ma,mb] of [[A,B],[B,A]]){const pa=paintModel(ma,'strike'), fa=buildFighter(pa); if(!fa.words.length) continue;
-        const hub=[...fa.words].sort((x,y)=>y.links.length-x.links.length)[0]; for(const c of hub.cells) pa.grid[c.r][c.c].col='spark';
+        const hub=[...fa.words].sort((x,y)=>y.links.length-x.links.length)[0]; for(const c of hub.cells) if(c===hub.cells[0]||!fa.words.some(o=>o!==hub&&o.cells[0]===c)) pa.grid[c.r][c.c].col='spark';
         const w=runFight(pa,paintModel(mb,'strike'),round); s+=w>0?1:w<0?0:.5; n++;}}
    out.push('Red board with its most-crossed word turned Yellow, vs a plain Red board: wins '+Math.round(s/n*100)+'%');}
   // Does matching pay? Same letters: one side keeps the AI's planned colors, the other gets random colors per tile

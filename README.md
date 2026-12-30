@@ -53,6 +53,6 @@ No real-player ghosts yet. Balance is a first pass from AI-vs-AI fights only, an
 Run `tools\balance.ps1 -n 10` (about 5 seconds). It paints AI boards one color and fights every pair.
 Main measure: how much more power the losing color needs to tie. Targets: loop counters 1.3-1.6, other pairs about 0.8-1.25.
 Result after tuning: Blue>Red 1.31, Red>Pink 1.34, Pink>Green 1.66, Green>Blue 1.63. Red-Green 1.0. Orange is 0.8-1.23 against everyone.
-Blue also beats Pink a little (1.43), so the wheel says so. A Yellow hub word on a Red board wins 52% against plain Red.
+Blue also beats Pink a little (1.43), so the wheel says so. A Yellow hub word on a Red board wins about 50% against plain Red.
 Planned colors beat random colors on the same letters 73% of the time.
-Numbers: HP is 2.4x the old curve. Red 0.7 hit/2.5s. Blue 0.62 shield + 0.55 hit/3s. Green 0.12 poison/3.5s. Pink 0.8 heal + 0.48 hit/3.5s, and it cleans 0.12 Poison and 0.18 Burn per point healed. Orange 0.45 burn/3s. Yellow 0.45 hit + 1.8s charge to crossing words every 3s. Red's Wound cuts healing to 35%. Healing is halved during the Ink storm. Shield blocks half of Burn.
+Numbers: HP is 2.4x the old curve. Red 0.7 hit/2.5s. Blue 0.62 shield + 0.55 hit/3s. Green 0.12 poison/3.5s. Pink 0.8 heal + 0.48 hit/3.5s, and it cleans 0.12 Poison and 0.18 Burn per point healed. Orange 0.45 burn/3s. Yellow 0.45 hit + 1.4s charge to crossing words every 3s. Red's Wound cuts healing to 35%. Healing is halved during the Ink storm. Shield blocks half of Burn.
