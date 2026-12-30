@@ -290,53 +290,124 @@ let P=null,E=null,SP=null,SE=null,fight=null,skipping=false,shake=0;
 function makeSide(f,round){
   const max=Math.round(hpFor(round)*(f.has('thick')?1.3:1));
   const s={f,max,hp:max,shield:f.shield0+(f.has('iron')?max*.25:0)+(f.writer==='monk'?10:0),burn:0,poison:0,regen:0,thorns:f.thorns0,
-    tB:0,t1:0,tS:0,kS:0,second:false,noDecay:false,inc:{hit:0,burn:0,poison:0,thorns:0,storm:0},out:{dmg:0,burn:0,poison:0,heal:0,shield:0},fl:0};
-  for(const w of f.words){w.t=Math.min(w.st.cd*.95,w.st.startCharge); w.haste=0; w.slow=0; w.freeze=0; w.glow=0; w.rec={dmg:0,burn:0,poison:0,heal:0,shield:0,fires:0};}
+    tB:0,t1:0,tS:0,kS:0,second:false,noDecay:false,inc:{hit:0,burn:0,poison:0,thorns:0,storm:0},out:{dmg:0,burn:0,poison:0,heal:0,shield:0},fl:0,lag:max,shFl:0,hlFl:0,burnBy:new Map(),poisonBy:new Map()};
+  for(const w of f.words){w.t=Math.min(w.st.cd*.95,w.st.startCharge); w.haste=0; w.slow=0; w.freeze=0; w.glow=0; w.rec={dmg:0,burn:0,poison:0,burnD:0,poisD:0,heal:0,shield:0,fires:0};}
   return s;
 }
-function barPos(s){const f=s.f; return {x:f.ox+f.gw*f.cs/2,y:f.oy-48};}
-function fx(o){if(fight&&!skipping&&fight.fx.length<160) fight.fx.push(Object.assign({t:0},o));}
-function ftext(s,txt,col){const p=barPos(s); fx({k:'txt',x:p.x+rnd(-120,120),y:p.y-6,txt,col,life:.9});}
-function wpos(f,w){const c=w.cells[0]; return {x:f.ox+(c.c+.5)*f.cs,y:f.oy+(c.r+.5)*f.cs};}
-function shot(me,foe,w,col,kind){if(skipping) return; const a=wpos(me.f,w), b=barPos(foe); fight.proj.push({x0:a.x,y0:a.y,x1:b.x+rnd(-80,80),y1:b.y,t:0,dur:.35,col,kind});}
+// ----- battle visuals: every effect is drawn as something you can see -----
+const cellXY=(f,cl)=>({x:f.ox+(cl.c+.5)*f.cs,y:f.oy+(cl.r+.5)*f.cs});
+function barPos(s){return {x:(s.f===P?40:860)+250,y:105};}
+function fx(o){if(fight&&!skipping&&fight.fx.length<220) fight.fx.push(Object.assign({t:0},o));}
+function part(o){if(!fight||skipping||fight.parts.length>900) return; fight.parts.push(Object.assign({t:0,vx:0,vy:0,g:0,sz:4,life:.6,shape:'dot'},o));}
+function pop(x,y,txt,col,big=0){fx({k:'txt',x:x+rnd(-10,10),y,txt,col,life:big?1.1:.9,big});}
+const randCell=f=>{const a=[...f.cells.values()]; return a.length?pick(a):null;};
+function tickText(s,txt,col){if(skipping||!fight) return; const c=randCell(s.f); const p=c?cellXY(s.f,c):barPos(s); pop(p.x,p.y-8,txt,col,0);}
+function wpos(f,w){return cellXY(f,w.cells[0]);}
+function shot(){}  // old projectile call, replaced by playVolley
+let VOL=null;      // the fire that is happening right now; effects note themselves here
+function note(type,amt,src,extra){if(!VOL||skipping) return; VOL.ev.push(Object.assign({type,amt,src:src||VOL.w},extra));}
+function burst(x,y,col,n,kind){for(let i=0;i<n;i++){const a=rnd(0,7),v=rnd(60,kind==='fire'||kind==='glob'?220:180);
+  part({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-(kind==='fire'?60:0),g:kind==='glob'?300:kind==='fire'?-40:120,life:rnd(.3,.6),sz:rnd(2.5,5),col:kind==='fire'?pick(['#ffd060','#ff8020',col]):col,shape:kind==='glob'?'bubble':'dot'});}}
+function launch(mf,from,ff,cl,kind,col,ev,delay){
+  cl=cl||randCell(ff); if(!cl) return; const to=cellXY(ff,cl), d=Math.hypot(to.x-from.x,to.y-from.y);
+  const spd={bolt:1900,knife:1700,fire:1000,glob:850,ice:1300,hex:1100,mini:1200,spike:1500}[kind]||1300;
+  fight.proj.push({x0:from.x,y0:from.y,x1:to.x+rnd(-5,5),y1:to.y+rnd(-5,5),t:-(delay||0),dur:Math.max(.22,d/spd),kind,col,ev,ff,mf,cl,
+    arc:{bolt:30,knife:45,fire:100,glob:130,ice:55,hex:70,mini:80,spike:35}[kind]||50});
+}
+function zap(f,a,b,col){const p=cellXY(f,a.cells[0]),q=cellXY(f,b.cells[0]); fx({k:'bolt',x0:p.x,y0:p.y,x1:q.x,y1:q.y,col:col||'#fff27a',life:.3}); b.glow=Math.max(b.glow,.3);}
+function selfFx(s,w,e){
+  const f=s.f, b=barPos(s), heal=e.type==='heal', col=heal?'#7dff9a':'#8fd0ff';
+  for(const cl of w.cells){const p=cellXY(f,cl); for(let k=0;k<2;k++){const tx=b.x+rnd(-150,150), life=rnd(.6,.9);
+    part({x:p.x+rnd(-8,8),y:p.y,vx:(tx-p.x)/life,vy:(b.y-p.y)/life,life,sz:heal?6:5,col,shape:heal?'plus':'hex'});}}
+  pop(b.x+rnd(-120,120),b.y+66,'+'+Math.round(e.amt)+(heal?'':' shield'),col,heal?1:0);
+  if(heal) s.hlFl=.4; else s.shFl=.4;
+}
+function playVolley(v){
+  const {me,foe,w}=v, mf=me.f, ff=foe.f, col=SCHOOLS[w.school].col, from=cellXY(mf,w.cells[0]);
+  w.glow=.4; fx({k:'ring',x:from.x,y:from.y,col,life:.35,r0:mf.cs*.3,r1:mf.cs*1.2,w:4});
+  const kindOf={strike:'bolt',flame:'fire',venom:'glob',ward:'hex',bloom:'mini',spark:'ice'};
+  const main=v.ev.filter(e=>e.src===w), pass=v.ev.filter(e=>e.src!==w), tgt=randCell(ff);
+  const hits=main.filter(e=>e.type==='hit'), dots=main.filter(e=>e.type==='burn'||e.type==='poison'||e.type==='thorn');
+  const shots=hits.map((e,i)=>({kind:hits.length>1?'knife':kindOf[w.school],col:hits.length>1?'#eef0ff':col,ev:[e],delay:i*.08}));
+  if(dots.length){ if(shots.length) shots[0].ev.push(...dots);
+    else shots.push({kind:dots.some(e=>e.type==='burn')?'fire':'glob',col,ev:dots,delay:0});}
+  for(const s of shots) launch(mf,from,ff,tgt,s.kind,s.col,s.ev,s.delay);
+  for(const e of main){
+    if(e.type==='slow'||e.type==='freeze') for(const ww of e.words) launch(mf,from,ff,ww.cells[0],e.type==='freeze'?'ice':'hex',e.type==='freeze'?'#bff4ff':'#b08aff',[{type:e.type,words:[ww]}],.05);
+    if(e.type==='heal'||e.type==='shield') selfFx(me,w,e);
+    if(e.type==='charge') for(const lw of e.words) zap(mf,w,lw,'#fff27a');
+    if(e.type==='cleanse'){const b=barPos(me); burst(b.x,b.y,'#ffffff',14,'dot'); pop(b.x,b.y+40,'Cleanse','#ffffff');}
+  }
+  const bySrc=new Map(); for(const e of pass){if(!bySrc.has(e.src)) bySrc.set(e.src,[]); bySrc.get(e.src).push(e);}
+  for(const [lw,evs] of bySrc){const lc=SCHOOLS[lw.school].col; zap(mf,w,lw,lc);
+    const off=evs.filter(e=>e.type==='burn'||e.type==='poison'); if(off.length) launch(mf,cellXY(mf,lw.cells[0]),ff,tgt,'mini',lc,off,.14);
+    for(const e of evs) if(e.type==='heal'||e.type==='shield') selfFx(me,lw,e);}
+}
+function impact(p){
+  const x=p.x1,y=p.y1, big=p.kind==='fire'||p.kind==='glob';
+  burst(x,y,p.col,big?18:10,p.kind); fx({k:'ring',x,y,col:p.col,life:.3,r0:6,r1:big?52:34,w:3});
+  if(p.cl) p.cl.hitFl=.25;
+  let dy=0, dmg=0; const side=p.ff===P?SP:SE;
+  for(const e of p.ev){
+    if(e.type==='hit'){pop(x,y-16-dy,(e.crit?'CRIT ':'')+Math.round(e.amt),e.crit?'#ffe066':'#ffffff',e.crit?2:1); dmg+=e.amt; dy+=24;}
+    else if(e.type==='burn'){pop(x,y-16-dy,'+'+Math.round(e.amt)+' Burn','#ffa040'); dy+=18;}
+    else if(e.type==='poison'){pop(x,y-16-dy,'+'+r1(e.amt)+' Poison','#9fe870'); dy+=18;}
+    else if(e.type==='slow'||e.type==='freeze'){const fr=e.type==='freeze'; for(const ww of e.words) for(const c of ww.cells){const q=cellXY(p.ff,c); burst(q.x,q.y,fr?'#e6fbff':'#c8a8ff',4,'dot');}
+      pop(x,y-16,fr?'FROZEN':'SLOWED',fr?'#dff8ff':'#d6c0ff',1);}
+    else if(e.type==='thorn') fight.proj.push({x0:x,y0:y,x1:p.x0,y1:p.y0,t:0,dur:.3,kind:'spike',col:'#ff5a5a',ev:[{type:'thornhit',amt:e.amt}],ff:p.mf,mf:p.ff,cl:null,arc:35});
+    else if(e.type==='thornhit'){pop(x,y-14,'-'+Math.round(e.amt)+' Thorns','#ff7a7a');}
+  }
+  if(dmg>side.max*.03) shake=Math.max(shake,Math.min(10,3+dmg/side.max*60));
+}
+function emit(s,dt){
+  const f=s.f, cells=[...f.cells.values()]; if(!cells.length) return;
+  for(const c of cells) if(c.hitFl>0) c.hitFl-=dt;
+  s.lag=s.lag>s.hp?s.lag+(s.hp-s.lag)*Math.min(1,dt*2.5):s.hp; s.shFl=Math.max(0,s.shFl-dt); s.hlFl=Math.max(0,s.hlFl-dt);
+  if(skipping) return;
+  const rate=(r,fn)=>{let n=r*dt; while(n>0){if(Math.random()<n) fn(pick(cells)); n-=1;}};
+  const h=f.cs*.42;
+  if(s.burn>.5) rate(Math.min(45,5+s.burn*1.5),cl=>{const p=cellXY(f,cl); part({x:p.x+rnd(-h,h),y:p.y+h*.6,vx:rnd(-12,12),vy:rnd(-80,-45),life:rnd(.4,.8),sz:rnd(3,7),col:pick(['#ffb030','#ff7020','#ffd060','#ff5020']),shape:'flame'});});
+  if(s.poison>.5) rate(Math.min(30,3+s.poison*2),cl=>{const p=cellXY(f,cl); part({x:p.x+rnd(-h,h),y:p.y+h*.4,vx:rnd(-6,6),vy:rnd(-35,-20),life:rnd(.9,1.4),sz:rnd(3,6),col:pick(['#8fe060','#5fc040','#b0ff70']),shape:'bubble'});});
+  if(s.regen>.2) rate(Math.min(14,2+s.regen*3),cl=>{const p=cellXY(f,cl); part({x:p.x+rnd(-h,h),y:p.y,vy:-30,life:.9,sz:5,col:'#ff9ad0',shape:'plus'});});
+}
 function logEv(s,txt){if(skipping||!fight) return; fight.log.unshift({side:s===SP?0:1,txt}); if(fight.log.length>16) fight.log.pop();}
 function damage(s,amt,cat,src,pierce){
   if(!(amt>0)||fight.done) return 0;
   s.inc[cat]+=amt;
-  if(!pierce&&s.shield>0){const a=Math.min(s.shield,amt); s.shield-=a; amt-=a;}
+  if(!pierce&&s.shield>0){const a=Math.min(s.shield,amt); s.shield-=a; amt-=a; s.shFl=.3;}
   s.hp-=amt; if(amt>=1) s.fl=.15;
-  if(amt>=1&&cat!=='storm'&&cat!=='poison') ftext(s,'-'+Math.round(amt),'#ffb0a0');
   return amt;
 }
+function credit(map,d,key){let sum=0; for(const v of map.values()) sum+=v; if(sum>0) for(const [w,v] of map) w.rec[key]+=d*v/sum;}
 function burnTick(s){
   let d=s.burn*.3; s.inc.burn+=d;
   if(s.shield>0){const ab=Math.min(s.shield,d/2); s.shield-=ab; d-=ab*2;}
-  s.hp-=d; if(!s.noDecay){s.burn*=.9; if(s.burn<.3) s.burn=0;}
+  s.hp-=d; credit(s.burnBy,d,'burnD'); if(d>=1) tickText(s,'-'+Math.round(d),'#ffa040'); if(!s.noDecay){s.burn*=.9; if(s.burn<.3) s.burn=0;}
 }
 function heal(s,w,a,silent){
   if(!(a>0)) return; a*=(s.f.writer==='monk'?1.25:1)*(1+(w?w.st.healAmp:0));
   const h=Math.min(s.max-s.hp,a); s.hp+=h; s.burn=Math.max(0,s.burn-a*.1); s.poison=Math.max(0,s.poison-a*.1);
   if(s.f.has('overflow')&&a>h) s.shield+=a-h;
-  if(w){w.rec.heal+=h;} s.out.heal+=h; if(!silent&&h>=1) ftext(s,'+'+Math.round(h),'#8ff09a');
+  if(w){w.rec.heal+=h;} s.out.heal+=h; if(h>=1) note('heal',h,w);
 }
-function gainShield(s,w,a){if(!(a>0)) return; s.shield+=a; if(w) w.rec.shield+=a; s.out.shield+=a;}
+function gainShield(s,w,a){if(!(a>0)) return; s.shield+=a; note('shield',a,w); if(w) w.rec.shield+=a; s.out.shield+=a;}
 const dotMul=(s,w)=>(s.f.writer==='alchemist'?1.25:1)*(1+(w?w.st.dotAmp:0));
-function applyBurn(me,foe,w,a){if(!(a>0)) return; a*=dotMul(me,w); foe.burn+=a; if(me.f.has('wildfire')) foe.noDecay=true; w.rec.burn+=a; me.out.burn+=a;}
-function applyPoison(me,foe,w,a){if(!(a>0)) return; a*=dotMul(me,w); foe.poison+=a; w.rec.poison+=a; me.out.poison+=a;}
+function applyBurn(me,foe,w,a){if(!(a>0)) return; a*=dotMul(me,w); foe.burn+=a; foe.burnBy.set(w,(foe.burnBy.get(w)||0)+a); note('burn',a,w); if(me.f.has('wildfire')) foe.noDecay=true; w.rec.burn+=a; me.out.burn+=a;}
+function applyPoison(me,foe,w,a){if(!(a>0)) return; a*=dotMul(me,w); foe.poison+=a; foe.poisonBy.set(w,(foe.poisonBy.get(w)||0)+a); note('poison',a,w); w.rec.poison+=a; me.out.poison+=a;}
 function hit(me,foe,w,a){
   if(me.f.has('shock')&&foe.poison>=8) a*=1.5;
-  damage(foe,a,'hit'); w.rec.dmg+=a; me.out.dmg+=a;
+  damage(foe,a,'hit'); note('hit',a,w,{crit:VOL&&VOL.crit}); w.rec.dmg+=a; me.out.dmg+=a;
   const lf=(w.st.leech||0)+(me.f.has('vamp')?.15:0); if(lf) heal(me,null,a*lf,true);
-  if(foe.thorns>0) damage(me,foe.thorns,'thorns');
+  if(foe.thorns>0){damage(me,foe.thorns,'thorns'); note('thorn',foe.thorns,w);}
 }
 const charge=(w,x)=>{w.t=Math.min(w.st.cd,w.t+x);};
 const linksOrOwn=(s,w)=>w.links.length?w.links:s.f.words.filter(x=>x!==w);
-function slowEnemy(foe,n,d){const ws=foe.f.words.slice(); for(let i=0;i<n&&ws.length;i++){const w=ws.splice(Math.random()*ws.length|0,1)[0]; w.slow=Math.min(6,w.slow+d);}}
-function freezeEnemy(foe,d){if(!foe.f.words.length) return; const w=pick(foe.f.words); w.freeze=Math.min(4,w.freeze+d);}
+function slowEnemy(foe,n,d){const ws=foe.f.words.slice(); for(let i=0;i<n&&ws.length;i++){const w=ws.splice(Math.random()*ws.length|0,1)[0]; w.slow=Math.min(6,w.slow+d); note('slow',d,null,{words:[w]});}}
+function freezeEnemy(foe,d){if(!foe.f.words.length) return; const w=pick(foe.f.words); w.freeze=Math.min(4,w.freeze+d); note('freeze',d,null,{words:[w]});}
 function fire(me,foe,w,isRepeat){
   const st=w.st, T=st.tm; let m=st.m, crit=false;
   if(st.crit&&Math.random()<st.crit){m*=2;crit=true;}
-  const cm=crit?2:1; w.glow=.3; w.rec.fires++;
+  const cm=crit?2:1; w.glow=.3; w.rec.fires++; const prevVol=VOL; VOL={me,foe,w,ev:[],crit};
   const col=SCHOOLS[w.school].col;
   for(const [k,a,b] of st.fx){
     switch(k){
@@ -348,17 +419,17 @@ function fire(me,foe,w,isRepeat){
       case 'shield': gainShield(me,w,a*m); break;
       case 'thorns': me.thorns+=a*m; break;
       case 'heal': heal(me,w,a*m); break;
-      case 'cleanse': me.burn=Math.max(0,me.burn-a*m); me.poison=Math.max(0,me.poison-a*m); break;
+      case 'cleanse': note('cleanse',0); me.burn=Math.max(0,me.burn-a*m); me.poison=Math.max(0,me.poison-a*m); break;
       case 'regen': me.regen+=a*m; break;
       case 'joy': if(me.hp>=me.max) gainShield(me,w,a*m); else heal(me,w,a*m); break;
       case 'slow': slowEnemy(foe,1,a*T); break;
       case 'slow2': slowEnemy(foe,2,a*T); shot(me,foe,w,col,'dot'); break;
       case 'freeze': freezeEnemy(foe,a*T); shot(me,foe,w,'#9fe8ff','dot'); break;
-      case 'chargeLinks': for(const lw of linksOrOwn(me,w)) charge(lw,a*T*(w.links.length?1:.5)); break;
-      case 'hasteLinks': {const t=w.links.length?w.links:[pick(linksOrOwn(me,w))].filter(Boolean); for(const lw of t) lw.haste=Math.max(lw.haste,a*T);} break;
+      case 'chargeLinks': note('charge',0,null,{words:linksOrOwn(me,w)}); for(const lw of linksOrOwn(me,w)) charge(lw,a*T*(w.links.length?1:.5)); break;
+      case 'hasteLinks': {const t=w.links.length?w.links:[pick(linksOrOwn(me,w))].filter(Boolean); note('charge',0,null,{words:t}); for(const lw of t) lw.haste=Math.max(lw.haste,a*T);} break;
       case 'echo': if(!isRepeat){const c=linksOrOwn(me,w).filter(x=>x.st.L.n!=='Echo'); if(c.length) fire(me,foe,pick(c),true);} break;
-      case 'chargeSchool': for(const lw of me.f.words) if(lw!==w&&lw.school===b) charge(lw,a*T); break;
-      case 'chargeAll': for(const lw of me.f.words) if(lw!==w) charge(lw,a*T); break;
+      case 'chargeSchool': note('charge',0,null,{words:me.f.words.filter(x=>x!==w&&x.school===b)}); for(const lw of me.f.words) if(lw!==w&&lw.school===b) charge(lw,a*T); break;
+      case 'chargeAll': note('charge',0,null,{words:me.f.words.filter(x=>x!==w)}); for(const lw of me.f.words) if(lw!==w) charge(lw,a*T); break;
     }
   }
   if(st.burnF) applyBurn(me,foe,w,st.burnF*cm);
@@ -366,23 +437,23 @@ function fire(me,foe,w,isRepeat){
   if(st.healF) heal(me,w,st.healF*cm);
   if(st.shieldF) gainShield(me,w,st.shieldF*cm);
   if(st.slowF) slowEnemy(foe,1,st.slowF);
-  if(st.chargeX) for(const lw of w.links) charge(lw,st.chargeX);
+  if(st.chargeX){note('charge',0,null,{words:w.links}); for(const lw of w.links) charge(lw,st.chargeX);}
   for(const lw of w.links){const p=lw.st.pass; if(!p) continue;
     if(lw.school==='flame') applyBurn(me,foe,lw,p); else if(lw.school==='venom') applyPoison(me,foe,lw,p);
     else if(lw.school==='ward') gainShield(me,lw,p); else if(lw.school==='bloom') heal(me,lw,p,true);}
-  if(!skipping) logEv(me,(crit?'CRIT ':'')+w.text+(isRepeat?' again':'')+':  '+fxSummary(st).split(', ').slice(0,2).join(', '));
+  const vol=VOL; VOL=prevVol; if(!skipping&&fight) playVolley(vol);
   if(!isRepeat&&((st.twin&&Math.random()<st.twin)||(me.f.has('epic')&&w.cells.length>=6))) fire(me,foe,w,true);
 }
 function startFight(round){
   SP=makeSide(P,round); SE=makeSide(E,round);
-  fight={t:0,proj:[],fx:[],log:[],done:false,win:0,endT:0,round};
+  fight={t:0,proj:[],fx:[],parts:[],log:[],done:false,win:0,endT:0,round};
 }
 function stepSide(s,o,dt){
   s.fl=Math.max(0,s.fl-dt);
   s.tB+=dt; while(s.tB>=.5){s.tB-=.5; if(s.burn>0) burnTick(s);}
-  s.t1+=dt; while(s.t1>=1){s.t1-=1; if(s.poison>0) damage(s,s.poison,'poison',null,true); if(s.regen>0) heal(s,null,s.regen,true);}
+  s.t1+=dt; while(s.t1>=1){s.t1-=1; if(s.poison>0){damage(s,s.poison,'poison',null,true); credit(s.poisonBy,s.poison,'poisD'); if(s.poison>=1) tickText(s,'-'+Math.round(s.poison),'#9fe870');} if(s.regen>0) heal(s,null,s.regen,true);}
   if(fight.t>STORM){s.tS+=dt; while(s.tS>=.5){s.tS-=.5; s.kS++; damage(s,1+1.5*s.kS,'storm',null,true);}}
-  if(s.f.has('second')&&!s.second&&s.hp>0&&s.hp<s.max*.3){s.second=true; heal(s,null,s.max*.3); logEv(s,'Second Wind!');}
+  if(s.f.has('second')&&!s.second&&s.hp>0&&s.hp<s.max*.3){s.second=true; heal(s,null,s.max*.3); if(!skipping){const b=barPos(s); burst(b.x,b.y,'#7dff9a',30,'dot'); pop(b.x,b.y+40,'SECOND WIND!','#7dff9a',2);}}
   for(const w of s.f.words){
     w.glow=Math.max(0,w.glow-dt);
     if(w.freeze>0){w.freeze-=dt; continue;}
@@ -397,20 +468,23 @@ function step(dt){
     if(pd||ed||fight.t>=MAXT){fight.done=true; fight.endT=fight.t;
       if(ed&&!pd) fight.win=1; else if(pd&&!ed) fight.win=-1; else if(pd&&ed) fight.win=0;
       else {const a=SP.hp/SP.max,e=SE.hp/SE.max; fight.win=Math.abs(a-e)<.02?0:(a>e?1:-1);}}}
-  for(const p of fight.proj) p.t+=dt; fight.proj=fight.proj.filter(p=>p.t<p.dur);
+  emit(SP,dt); emit(SE,dt);
+  if(!skipping&&fight.t>STORM){let n=(8+(fight.t-STORM)*1.5)*dt; while(n>0){if(Math.random()<n) part({x:rnd(0,LW),y:60,vx:rnd(-20,20),vy:rnd(300,480),life:1.8,sz:rnd(2,4),col:'#1a1030',shape:'drop'}); n-=1;}}
+  for(const p of fight.proj){p.t+=dt; if(p.t>0&&(p.kind==='fire'||p.kind==='glob')&&Math.random()<.7){const q=projXY(p); part({x:q.x,y:q.y,vx:rnd(-20,20),vy:rnd(-20,20),life:.35,sz:rnd(2,4),col:p.kind==='fire'?pick(['#ffd060','#ff7020']):'#8fe060',shape:'dot',g:p.kind==='glob'?200:-60});}
+    if(p.t>=p.dur&&!p.hit){p.hit=true; impact(p);}}
+  fight.proj=fight.proj.filter(p=>!p.hit);
+  for(const p of fight.parts){p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=p.g*dt;} fight.parts=fight.parts.filter(p=>p.t<p.life);
   for(const f of fight.fx) f.t+=dt; fight.fx=fight.fx.filter(f=>f.t<f.life);
 }
 function whyText(win){
-  const me=win>=0?SE:SP, cat=Object.entries(me.inc).sort((a,b)=>b[1]-a[1])[0];
-  const who=win>=0?'Your':'Their', amt=Math.round(cat[1]);
-  const tips={
-    hit:win>=0?`${who} direct hits did ${amt}.`:`Their direct hits did ${amt}. Shield (Ward: D M W) blocks hits, and Thorns punish fast hitters.`,
-    burn:win>=0?`${who} Burn did ${amt}.`:`Their Burn did ${amt}. Shield halves Burn, and healing (Bloom: L C Y J) cleanses it.`,
-    poison:win>=0?`${who} Poison did ${amt}.`:`Their Poison did ${amt}. Shields don't stop Poison. Healing cleanses it, and fast damage can win before it stacks.`,
-    thorns:win>=0?`Thorns hurt them for ${amt}.`:`Their Thorns hurt you for ${amt}. Fewer, bigger hits work better against Thorns.`,
-    storm:win>=0?`The Ink storm finished them (${amt}).`:`The Ink storm decided it (${amt}). Build more damage to finish before 30 seconds.`,
-  };
-  return (win>=0?'What won it: ':'What beat you: ')+tips[cat[0]];
+  // name the word that did the most, and how it did it
+  const side=win>=0?SP:SE, words=[...side.f.words].sort((a,b)=>dealt(b)-dealt(a)), top=words[0];
+  const who=win>=0?'Your best word':'Their best word';
+  if(!top||dealt(top)<1){const m=win>=0?SE:SP; return m.inc.storm>0?'The Ink storm decided it.':'Nobody did much damage.';}
+  const r=top.rec, how=[['hits',r.dmg],['Burn',r.burnD],['Poison',r.poisD]].filter(x=>x[1]>=1).sort((a,b)=>b[1]-a[1]).map(x=>Math.round(x[1])+' '+x[0]).join(', ');
+  const tips={hit:'Shield words (D M W) block hits.',burnD:'Shield halves Burn, and healing words (L C Y J) clean it off.',poisD:'Shield does not stop Poison. Healing words (L C Y J) clean it off.'};
+  const main=r.dmg>=r.burnD&&r.dmg>=r.poisD?'hit':r.burnD>=r.poisD?'burnD':'poisD';
+  return `${who}: ${top.text} (${LETTERS[top.text[0]].n}) did ${Math.round(dealt(top))} damage (${how}).`+(win<0?' '+tips[main]:'');
 }
 
 // ---------- run state, shop, save ----------
@@ -465,7 +539,7 @@ function endTurn(){
   P=buildFighter(playerModel()); E=buildFighter(opp); layoutBattle();
   startFight(S.round); screen='battle'; snd(220,.15,'square',.05,2);
 }
-function layoutBattle(){for(const [f,x] of [[P,40],[E,930]]){f.cs=Math.floor(Math.min(44,430/f.gw,300/f.gh)); f.ox=x+(430-f.gw*f.cs)/2; f.oy=196;}}
+function layoutBattle(){for(const [f,x] of [[P,40],[E,860]]){f.cs=Math.floor(Math.min(60,480/f.gw,420/f.gh)); f.ox=x+10+(480-f.gw*f.cs)/2; f.oy=190+(420-f.gh*f.cs)/2;}}
 function finishFight(){
   const w=fight.win; S.history.push(w);
   if(w>0){S.trophies++; snd(523,.12,'triangle',.07); setTimeout(()=>snd(659,.12,'triangle',.07),110); setTimeout(()=>snd(784,.2,'triangle',.07),220);}
@@ -753,42 +827,103 @@ function drawDetail(dp){
 
 // --- battle drawing ---
 function drawSide(s,label){
-  const f=s.f, bw=430, bx=f===P?40:930, y0=78;
+  const f=s.f, bw=500, bx=f===P?40:860, y0=72, T=fight.t;
   txt(label,bx+bw/2,y0,'bold 18px Georgia','#f3ead7','center');
-  const by=y0+16; rr(bx,by,bw,22,8,'#2e2b36');
-  const hf=clamp(s.hp/s.max,0,1); rr(bx,by,Math.max(0,bw*hf),22,8,s.fl>0?'#ff8a7a':'#4fc46a');
-  if(s.shield>0) rr(bx,by,Math.min(bw,bw*s.shield/s.max),8,4,'#9fd8ff');
-  txt(`${Math.max(0,Math.ceil(s.hp))} / ${s.max}`+(s.shield>=1?`   Shield ${Math.round(s.shield)}`:''),bx+bw/2,by+11,'bold 13px Georgia','#10141a','center');
-  let x=bx; const st=[['Burn',s.burn,'#f0902a'],['Poison',s.poison,'#74c84e'],['Regen',s.regen,'#ea70b0'],['Thorns',s.thorns,'#e8604a']];
-  for(const [n,v,c] of st) if(v>=.5){const t=`${n} ${Math.round(v)}`; ctx.font='bold 13px Georgia'; const w=ctx.measureText(t).width+14; rr(x,by+28,w,20,6,'#2a2832',c,1); txt(t,x+w/2,by+38,'bold 13px Georgia',c,'center'); x+=w+6;}
-  gridBg(f.ox,f.oy,f.cs,f.gw,f.gh);
-  for(const cl of f.cells.values()){const p=pieceAt(f.pieces,cl.r,cl.c); let glow=0; for(const w of f.words) if(w.cells[0]===cl) glow=Math.max(glow,w.glow);
-    tile(f.ox+cl.c*f.cs,f.oy+cl.r*f.cs,f.cs,cl.ch,{bg:p?PIECE[p.id].color:null,gem:cl.gem,glow});}
+  // health bar: white chunk shows what you just lost, blue cap is Shield
+  const by=y0+18, bh=28, hf=clamp(s.hp/s.max,0,1), lf=clamp(s.lag/s.max,0,1);
+  rr(bx,by,bw,bh,10,'#2e2b36','#00000080');
+  if(lf>hf) rr(bx,by,bw*lf,bh,10,'#ffe8d8');
+  if(hf>0) rr(bx,by,Math.max(10,bw*hf),bh,10,s.hlFl>0?'#a8ffbc':s.fl>0?'#ff9a8a':hf<.3?'#e0503a':'#4fc46a');
+  if(s.shield>=1){const sw=Math.min(bw,bw*s.shield/s.max); rr(bx,by-6,sw,10,5,s.shFl>0?'#e0f4ff':'#7fc4ff','#2a5a90',1.5);}
+  txt(`${Math.max(0,Math.ceil(s.hp))} / ${s.max}`,bx+bw/2,by+bh/2+1,'bold 15px Georgia','#10141a','center');
+  // status badges with little pictures
+  let x=bx; const st=[['flame','Burn',s.burn,'#ff9a30'],['bubble','Poison',s.poison,'#8fe060'],['hex','Shield',s.shield,'#8fd0ff'],['plus','Regen',s.regen,'#ff9ad0'],['spike','Thorns',s.thorns,'#ff6a6a']];
+  for(const [ic,n,v,c] of st) if(v>=.5){const t2=`${n} ${Math.round(v)}`; ctx.font='bold 14px Georgia'; const w=ctx.measureText(t2).width+34;
+    rr(x,by+bh+6,w,24,7,'#1f1d26',c,1.5); icon(ic,x+13,by+bh+18,7,c); txt(t2,x+24,by+bh+18,'bold 14px Georgia',c,'left'); x+=w+6;}
+  // board, with a shield bubble around it and thorns on the edge
+  const gx=f.ox, gy=f.oy, gw=f.gw*f.cs, gh=f.gh*f.cs;
+  gridBg(gx,gy,f.cs,f.gw,f.gh);
+  if(s.shield>=1){const a=clamp(.25+s.shield/s.max*1.5,.25,.8)+(s.shFl>0?.2:0), pad=16+Math.sin(T*4)*2;
+    rr(gx-pad,gy-pad,gw+pad*2,gh+pad*2,22,`rgba(110,180,255,${a*.18})`,`rgba(160,210,255,${a})`,3+(s.shFl>0?3:0));}
+  if(s.thorns>=.5){const n=clamp(Math.round(s.thorns*3),6,48); ctx.fillStyle='#e04848';
+    for(let i=0;i<n;i++){const u=i/n, per=2*(gw+gh)+64, d=u*per; let px,py,ang;
+      const W2=gw+32,H2=gh+32, ox=gx-16, oy=gy-16;
+      if(d<W2){px=ox+d;py=oy;ang=-Math.PI/2;} else if(d<W2+H2){px=ox+W2;py=oy+d-W2;ang=0;} else if(d<2*W2+H2){px=ox+W2-(d-W2-H2);py=oy+H2;ang=Math.PI/2;} else {px=ox;py=oy+H2-(d-2*W2-H2);ang=Math.PI;}
+      ctx.save();ctx.translate(px,py);ctx.rotate(ang);ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(10,0);ctx.lineTo(0,5);ctx.closePath();ctx.fill();ctx.restore();}}
+  // tiles: the whole word lights up when it fires, hit letters flash and shake
+  for(const cl of f.cells.values()){const p=pieceAt(f.pieces,cl.r,cl.c); let glow=0; for(const w of f.words) if(w.cells.includes(cl)) glow=Math.max(glow,w.glow);
+    const j=cl.hitFl>0?cl.hitFl*14:0, tx=gx+cl.c*f.cs+rnd(-j,j), ty=gy+cl.r*f.cs+rnd(-j,j);
+    tile(tx,ty,f.cs,cl.ch,{bg:p?PIECE[p.id].color:null,gem:cl.gem,glow});
+    if(cl.hitFl>0) rr(tx+3,ty+3,f.cs-6,f.cs-6,6,`rgba(255,255,255,${cl.hitFl*2.4})`);}
+  // frozen, slowed and sped-up words
+  for(const w of f.words){const fr=w.freeze>0, sl=w.slow>0, hs=w.haste>0; if(!fr&&!sl&&!hs) continue;
+    for(const cl of w.cells){const tx=gx+cl.c*f.cs, ty=gy+cl.r*f.cs;
+      if(fr){rr(tx+2,ty+2,f.cs-4,f.cs-4,7,'rgba(200,245,255,.55)','#ffffff',2); ctx.strokeStyle='#ffffffcc';ctx.lineWidth=1.5;ctx.beginPath();
+        for(let k=0;k<3;k++){const a=k*Math.PI/3; ctx.moveTo(tx+f.cs/2-Math.cos(a)*9,ty+f.cs/2-Math.sin(a)*9); ctx.lineTo(tx+f.cs/2+Math.cos(a)*9,ty+f.cs/2+Math.sin(a)*9);} ctx.stroke();}
+      else if(sl) rr(tx+2,ty+2,f.cs-4,f.cs-4,7,'rgba(140,100,230,.35)','#b48aff',2);
+      if(hs&&!fr) rr(tx+1,ty+1,f.cs-2,f.cs-2,8,null,`rgba(255,240,110,${.6+Math.sin(T*20)*.3})`,3);}}
+  // cooldown rings on first letters
   const cnt={};
   for(const w of f.words){const c0=w.cells[0], key=c0.r+','+c0.c, i=cnt[key]=(cnt[key]||0)+1, p=wpos(f,w), R=f.cs*.5+1+i*4, prog=clamp(w.t/w.st.cd,0,1);
-    const col=w.freeze>0?'#bff4ff':w.slow>0&&w.haste<=0?'#9a7ad0':w.haste>0&&w.slow<=0?'#fff070':SCHOOLS[w.school].col;
-    ctx.strokeStyle='#00000066';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,R,0,7);ctx.stroke();
-    ctx.strokeStyle=col;ctx.beginPath();ctx.arc(p.x,p.y,R,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.stroke();}
-  const words=[...f.words].sort((a,b)=>tot(b)-tot(a)), ly=f.oy+f.gh*f.cs+18;
-  words.slice(0,16).forEach((w,i)=>{const col=i%2, row=Math.floor(i/2);
-    txt(`${w.text} ${Math.round(tot(w))}`,bx+col*215,ly+row*17,'13px Georgia',SCHOOLS[w.school].col,'left','middle');});
+    ctx.strokeStyle='#00000077';ctx.lineWidth=4;ctx.beginPath();ctx.arc(p.x,p.y,R,0,7);ctx.stroke();
+    ctx.strokeStyle=w.freeze>0?'#dff8ff':SCHOOLS[w.school].col;ctx.lineWidth=prog>.85?5:4;ctx.beginPath();ctx.arc(p.x,p.y,R,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.stroke();}
+  // word scores under the board
+  const words=[...f.words].sort((a,b)=>tot(b)-tot(a)), ly=gy+gh+26;
+  words.slice(0,12).forEach((w,i)=>{const col=i%2, row=Math.floor(i/2);
+    txt(`${w.text} ${Math.round(tot(w))}`,bx+col*250,ly+row*18,'bold 13px Georgia',SCHOOLS[w.school].col,'left','middle');});
 }
-const tot=w=>w.rec.dmg+w.rec.burn+w.rec.poison+w.rec.heal+w.rec.shield;
+function icon(k,x,y,r,col){ctx.fillStyle=col;ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();
+  if(k==='flame'){ctx.moveTo(x,y-r*1.2);ctx.quadraticCurveTo(x+r,y,x,y+r);ctx.quadraticCurveTo(x-r,y,x,y-r*1.2);ctx.fill();}
+  else if(k==='bubble'){ctx.arc(x,y,r*.8,0,7);ctx.stroke();ctx.beginPath();ctx.arc(x+r*.6,y-r*.6,r*.35,0,7);ctx.fill();}
+  else if(k==='hex'){for(let i=0;i<6;i++){const a=i*Math.PI/3;ctx.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}ctx.closePath();ctx.stroke();}
+  else if(k==='plus'){ctx.fillRect(x-r,y-r*.3,r*2,r*.6);ctx.fillRect(x-r*.3,y-r,r*.6,r*2);}
+  else if(k==='spike'){ctx.moveTo(x-r,y+r);ctx.lineTo(x,y-r);ctx.lineTo(x+r,y+r);ctx.closePath();ctx.fill();}
+  else if(k==='drop'){ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);ctx.stroke();}
+  else {ctx.arc(x,y,r,0,7);ctx.fill();}}
+function projXY(p,dt0=0){const f=clamp((p.t-dt0)/p.dur,0,1); return {x:p.x0+(p.x1-p.x0)*f, y:p.y0+(p.y1-p.y0)*f-Math.sin(Math.PI*f)*p.arc, f};}
+function drawProj(p){
+  if(p.t<0) return; const q=projXY(p), b=projXY(p,.06), ang=Math.atan2(q.y-b.y,q.x-b.x);
+  ctx.save(); ctx.translate(q.x,q.y); ctx.rotate(ang);
+  if(p.kind==='bolt'){ctx.restore(); ctx.strokeStyle=p.col;ctx.lineWidth=9;ctx.lineCap='round';ctx.beginPath();const c=projXY(p,.12);ctx.moveTo(c.x,c.y);ctx.lineTo(q.x,q.y);ctx.stroke();
+    ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.lineCap='butt';return;}
+  if(p.kind==='knife'){ctx.fillStyle='#e8ecf8';ctx.strokeStyle='#30344a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-6,-4);ctx.lineTo(-6,4);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#6a5030';ctx.fillRect(-12,-2,6,4);}
+  else if(p.kind==='fire'){ctx.fillStyle='rgba(255,120,30,.35)';ctx.beginPath();ctx.arc(0,0,18,0,7);ctx.fill();ctx.fillStyle='#ff7a20';ctx.beginPath();ctx.arc(0,0,11,0,7);ctx.fill();ctx.fillStyle='#ffe070';ctx.beginPath();ctx.arc(2,0,6,0,7);ctx.fill();}
+  else if(p.kind==='glob'){const w2=1+Math.sin(p.t*30)*.15;ctx.scale(w2,1/w2);ctx.fillStyle='#6fd040';ctx.strokeStyle='#2a5a18';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,11,0,7);ctx.fill();ctx.stroke();ctx.fillStyle='#c8ff98';ctx.beginPath();ctx.arc(-3,-4,3,0,7);ctx.fill();}
+  else if(p.kind==='ice'){ctx.fillStyle='#dff8ff';ctx.strokeStyle='#4ab0d0';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(14,0);ctx.lineTo(0,-6);ctx.lineTo(-10,0);ctx.lineTo(0,6);ctx.closePath();ctx.fill();ctx.stroke();}
+  else if(p.kind==='hex'){ctx.rotate(p.t*10);ctx.strokeStyle=p.col;ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,0,10,0,5);ctx.stroke();}
+  else if(p.kind==='spike'){ctx.fillStyle='#ff5a5a';ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-6,-5);ctx.lineTo(-6,5);ctx.closePath();ctx.fill();}
+  else {ctx.fillStyle=p.col;ctx.strokeStyle='#120e16';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,6,0,7);ctx.fill();ctx.stroke();}
+  ctx.restore();
+}
+function drawParts(){
+  for(const p of fight.parts){const a=1-p.t/p.life; ctx.globalAlpha=Math.max(0,a);
+    if(p.shape==='flame'){ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(p.x,p.y,p.sz*(.4+a*.6),0,7);ctx.fill();}
+    else if(p.shape==='bubble'){ctx.strokeStyle=p.col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x+Math.sin(p.t*8)*3,p.y,p.sz,0,7);ctx.stroke();}
+    else if(p.shape==='drop'){ctx.strokeStyle=p.col;ctx.lineWidth=p.sz;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.03,p.y-p.vy*.03);ctx.stroke();}
+    else icon(p.shape,p.x,p.y,p.sz,p.col);}
+  ctx.globalAlpha=1;
+}
+function drawFx(){
+  for(const f of fight.fx){const u=f.t/f.life, a=1-u;
+    if(f.k==='txt'){ctx.globalAlpha=Math.min(1,a*1.6); const sz=f.big===2?32:f.big===1?24:16, y=f.y-f.t*40;
+      ctx.font='bold '+sz+'px Georgia'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.lineWidth=4; ctx.strokeStyle='#120e16'; ctx.strokeText(String(f.txt),f.x,y); ctx.fillStyle=f.col; ctx.fillText(String(f.txt),f.x,y); ctx.globalAlpha=1;}
+    else if(f.k==='ring'){ctx.globalAlpha=a; ctx.strokeStyle=f.col; ctx.lineWidth=f.w||3; ctx.beginPath(); ctx.arc(f.x,f.y,f.r0+(f.r1-f.r0)*u,0,7); ctx.stroke(); ctx.globalAlpha=1;}
+    else if(f.k==='bolt'){ctx.globalAlpha=a; ctx.strokeStyle=f.col; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(f.x0,f.y0);
+      for(let i=1;i<6;i++){const q=i/6; ctx.lineTo(f.x0+(f.x1-f.x0)*q+rnd(-7,7),f.y0+(f.y1-f.y0)*q+rnd(-7,7));} ctx.lineTo(f.x1,f.y1); ctx.stroke();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.stroke(); ctx.globalAlpha=1;}}
+}
+const dealt=w=>w.rec.dmg+w.rec.burnD+w.rec.poisD, tot=w=>dealt(w)+w.rec.heal+w.rec.shield;
 function drawBattle(){
   drawTop();
   ctx.save(); if(shake>0) ctx.translate(rnd(-shake,shake),rnd(-shake,shake));
+  if(fight.t>STORM){ctx.fillStyle=`rgba(30,10,50,${Math.min(.35,(fight.t-STORM)/50)})`; ctx.fillRect(0,58,LW,LH-120);}
   drawSide(SP,'You'); drawSide(SE,E.name+'  ('+(E.writer?WRITERS[E.writer].n:'')+')');
   const cx=LW/2;
-  txt('VS',cx,96,'bold 34px Georgia','#5c5866','center');
-  if(fight.t<STORM) txt(`Ink storm in ${Math.ceil(STORM-fight.t)}s`,cx,130,'15px Georgia','#b9b1a0','center');
-  else txt('INK STORM! Everyone takes growing damage',cx,130,'bold 15px Georgia','#ff8f6b','center');
-  rr(cx-200,150,400,440,12,'#24222b','#3a3744'); txt('What just happened',cx,170,'bold 14px Georgia','#cfc6b3','center');
-  fight.log.forEach((e,i)=>txt((e.side===0?'You: ':'Them: ')+e.txt,cx-184,196+i*24,'14px Georgia',e.side===0?'#9fe0a8':'#ff9f8f','left'));
-  for(const p of fight.proj){const f=Math.min(1,p.t/p.dur), x=p.x0+(p.x1-p.x0)*f, y=p.y0+(p.y1-p.y0)*f-Math.sin(Math.PI*f)*60;
-    ctx.fillStyle=p.col;ctx.strokeStyle='#120e16';ctx.lineWidth=2;ctx.beginPath();
-    if(p.kind==='multi'){for(let k=0;k<3;k++){ctx.moveTo(x+k*8+5,y);ctx.arc(x+k*8,y-k*4,5,0,7);}} else ctx.arc(x,y,p.kind==='dot'?8:6,0,7);
-    ctx.fill();ctx.stroke();}
-  for(const f of fight.fx){const a=1-f.t/f.life; if(f.k==='txt'){ctx.globalAlpha=a; txt(String(f.txt),f.x,f.y-f.t*30,'bold 15px Georgia',f.col,'center'); ctx.globalAlpha=1;}}
+  txt('VS',cx,100,'bold 30px Georgia','#5c5866','center');
+  if(fight.t<STORM) txt(`Ink storm in ${Math.ceil(STORM-fight.t)}s`,cx,132,'14px Georgia','#8f887c','center');
+  else txt('INK STORM!',cx,132,'bold 20px Georgia','#d090ff','center');
+  for(const p of fight.proj) drawProj(p);
+  drawParts(); drawFx();
   ctx.restore();
   rr(0,LH-62,LW,62,0,'#16151b');
   const f=Math.min(1,fight.t/MAXT); rr(24,LH-36,LW-520,12,6,'#2e2b36'); rr(24,LH-36,(LW-520)*f,12,6,fight.t>STORM?'#c0603a':'#7a6ea0');
@@ -800,7 +935,7 @@ function drawBattle(){
     if(!L.length) continue; ctx.font='14px Georgia'; const w=Math.min(520,Math.max(...L.map(l=>ctx.measureText(l[0]).width))+24), h=L.length*20+12, x=Math.min(mx+16,LW-w-6), y=Math.min(my+16,LH-h-6);
     rr(x,y,w,h,8,'#16141bee','#6a6575',1); L.forEach((l,i)=>txt(l[0],x+12,y+16+i*20,l[1],l[2]));}
 }
-function skipFight(){skipping=true; let n=0; while(!fight.done&&n<20000){step(1/30);n++;} skipping=false; fight.proj=[]; fight.fx=[]; fight.endT=fight.t-1.3;}
+function skipFight(){skipping=true; let n=0; while(!fight.done&&n<20000){step(1/30);n++;} skipping=false; fight.proj=[]; fight.fx=[]; fight.parts=[]; fight.endT=fight.t-1.3;}
 function drawResult(){
   ctx.fillStyle='#000000b8'; ctx.fillRect(0,0,LW,LH);
   const bx=LW/2-430,by=70,bw=860,bh=660; rr(bx,by,bw,bh,16,'#22202a','#4a4753');
@@ -811,10 +946,11 @@ function drawResult(){
   txt(`Trophies ${S.trophies}/${WIN_TROPHIES}    Lives ${S.lives}    Fight took ${fight.endT.toFixed(1)}s`,LW/2,by+116,'15px Georgia','#b9b1a0','center');
   wrap(whyText(w),bw-80,'bold 16px Georgia').forEach((l,i)=>txt(l,LW/2,by+150+i*22,'bold 16px Georgia','#ffe066','center'));
   const col=(s,x,title)=>{txt(title,x,by+210,'bold 16px Georgia','#f3ead7','left');
-    const o=s.out; txt(`Dmg ${Math.round(o.dmg)}  Burn ${Math.round(o.burn)}  Poison ${Math.round(o.poison)}  Heal ${Math.round(o.heal)}  Shield ${Math.round(o.shield)}`,x,by+234,'13px Georgia','#c9c1ae');
+    const sum=k=>Math.round(s.f.words.reduce((a,q)=>a+q.rec[k],0));
+    txt(`Hits ${sum('dmg')}  Burn ${sum('burnD')}  Poison ${sum('poisD')}  Heal ${sum('heal')}  Shield ${sum('shield')}`,x,by+234,'13px Georgia','#c9c1ae');
     const ws=[...s.f.words].sort((a,c)=>tot(c)-tot(a)).slice(0,9), mx2=Math.max(1,...ws.map(tot));
     ws.forEach((q,i)=>{const y=by+266+i*30, c=SCHOOLS[q.school].col; txt(q.text,x,y,'bold 14px Georgia',c); rr(x+100,y-8,180*tot(q)/mx2,16,4,c);
-      const parts=[]; for(const k of ['dmg','burn','poison','heal','shield']) if(q.rec[k]>=1) parts.push(k+' '+Math.round(q.rec[k]));
+      const parts=[]; for(const [k,n] of [['dmg','hits'],['burnD','burn'],['poisD','poison'],['heal','heal'],['shield','shield']]) if(q.rec[k]>=1) parts.push(n+' '+Math.round(q.rec[k]));
       txt(parts.join(' '),x+100,y+15,'11px Georgia','#a9a196');});
     if(!ws.length) txt('No real words!',x,by+266,'14px Georgia','#ff8f8f');};
   col(SP,bx+30,'You'); col(SE,bx+450,E.name);
