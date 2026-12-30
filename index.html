@@ -732,28 +732,36 @@ function drawWordFrames(f,ox,oy,cs){
     for(const cl of g.cells) rr(ox+cl.c*cs+1,oy+cl.r*cs+1,cs-2,cs-2,cs*.16,col+(n>=3?'48':'28'));
     ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.globalAlpha=.45+.5*glow; ctx.lineCap='round'; ctx.beginPath();
     const edges=[];
+    // an edge that faces a touching group of another color is drawn later as a blended "seam"
+    const partner=(r,c)=>{const y=f.cells.get(r+','+c); if(!y) return null; return g.links.find(h=>h.cells.includes(y))||null;};
     for(const cl of g.cells){const x=ox+cl.c*cs, y=oy+cl.r*cs;
-      if(!set.has((cl.r-1)+','+cl.c)) edges.push([x-pad,y-pad,x+cs+pad,y-pad,0,-1]);
-      if(!set.has((cl.r+1)+','+cl.c)) edges.push([x-pad,y+cs+pad,x+cs+pad,y+cs+pad,0,1]);
-      if(!set.has(cl.r+','+(cl.c-1))) edges.push([x-pad,y-pad,x-pad,y+cs+pad,-1,0]);
-      if(!set.has(cl.r+','+(cl.c+1))) edges.push([x+cs+pad,y-pad,x+cs+pad,y+cs+pad,1,0]);}
+      if(!set.has((cl.r-1)+','+cl.c)&&!partner(cl.r-1,cl.c)) edges.push([x-pad,y-pad,x+cs+pad,y-pad,0,-1]);
+      if(!set.has((cl.r+1)+','+cl.c)&&!partner(cl.r+1,cl.c)) edges.push([x-pad,y+cs+pad,x+cs+pad,y+cs+pad,0,1]);
+      if(!set.has(cl.r+','+(cl.c-1))&&!partner(cl.r,cl.c-1)) edges.push([x-pad,y-pad,x-pad,y+cs+pad,-1,0]);
+      if(!set.has(cl.r+','+(cl.c+1))&&!partner(cl.r,cl.c+1)) edges.push([x+cs+pad,y-pad,x+cs+pad,y+cs+pad,1,0]);}
     for(const e of edges){ctx.moveTo(e[0],e[1]); ctx.lineTo(e[2],e[3]);} ctx.stroke(); ctx.globalAlpha=1; ctx.lineCap='butt';
     const sz=cs*.14+cs*.1*str+Math.min(cs*.12,n*cs*.015); let i=0;
     for(const e of edges){const k=Math.max(1,Math.round(cs/Math.max(10,cs*.34))); for(let j=0;j<k;j++){const u=(j+.5)/k; motif(g.school,e[0]+(e[2]-e[0])*u,e[1]+(e[3]-e[1])*u,e[4],e[5],sz,T,i++);}}}
 }
+function mixCol(a,b){const p=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)), x=p(a), y=p(b); return '#'+x.map((v,i)=>Math.round((v+y[i])/2).toString(16).padStart(2,'0')).join('');}
 function drawWordShine(f,ox,oy,cs){
   const T=performance.now()/1000;
   // big groups (5+) pulse brighter
   for(const g of f.words){ if(g.cells.length<5) continue; const a=.18+.14*Math.sin(T*3+g.cells.length);
     for(const cl of g.cells) rr(ox+cl.c*cs+3,oy+cl.r*cs+3,cs-6,cs-6,cs*.14,`rgba(255,255,255,${a})`);}
   // stars on combined letters
-  // reaction sparks where two reacting groups touch
+  // seams: where two different-color groups touch, the border between them is both colors blended.
+  // Reacting pairs glow and pulse; other pairs get a plain blended line.
   const done=new Set();
-  for(const g of f.words) for(const h of g.links){const key=reactKey(g.school,h.school); if(!REACT[key]) continue;
+  for(const g of f.words) for(const h of g.links){
+    const react=!!REACT[reactKey(g.school,h.school)], col=mixCol(SCHOOLS[g.school].col,SCHOOLS[h.school].col);
     for(const a of g.cells) for(const b of h.cells){ if(Math.abs(a.r-b.r)+Math.abs(a.c-b.c)!==1) continue; const k2=[a.r,a.c,b.r,b.c].sort().join(); if(done.has(k2)) continue; done.add(k2);
-      const x=ox+((a.c+b.c)/2+.5)*cs, y=oy+((a.r+b.r)/2+.5)*cs, p=.6+.4*Math.sin(T*8+a.r*3+a.c);
-      ctx.fillStyle=SCHOOLS[g.school].col; ctx.beginPath(); ctx.arc(x-3,y,5*p+2,0,7); ctx.fill(); ctx.fillStyle=SCHOOLS[h.school].col; ctx.beginPath(); ctx.arc(x+3,y,5*p+2,0,7); ctx.fill();
-      ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.arc(x,y,8*p+3,0,7); ctx.stroke();}}
+      let x0,y0,x1,y1; if(a.r===b.r){const xc=ox+Math.max(a.c,b.c)*cs; x0=x1=xc; y0=oy+a.r*cs+2; y1=y0+cs-4;} else {const yc=oy+Math.max(a.r,b.r)*cs; y0=y1=yc; x0=ox+a.c*cs+2; x1=x0+cs-4;}
+      const p=react?.7+.3*Math.sin(T*6+a.r*2+a.c):1;
+      if(react){ctx.strokeStyle=col; ctx.globalAlpha=.4*p; ctx.lineWidth=20; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke(); ctx.globalAlpha=1;}
+      ctx.strokeStyle='#120c10'; ctx.lineWidth=react?11:9; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke(); ctx.strokeStyle=col; ctx.lineWidth=react?8:6; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
+      if(react){ctx.strokeStyle=`rgba(255,255,255,${.5*p})`; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();}
+      ctx.lineCap='butt';}}
 }
 function bonusChips(st){const c=[]; if(st.match>1) c.push(['size x'+r1(st.sizeF),'#ffffff']); if(st.lenF>1.02) c.push(['words x'+r1(st.lenF),'#ffd75e']);
   if(st.crosses) c.push([st.crosses+' cross','#e8e8ff']); if(st.stars) c.push(['★'.repeat(Math.min(4,st.stars)),'#ffe066']); if(st.pieces.length) c.push([st.pieces.length+' piece'+(st.pieces.length>1?'s':''),'#c9b6ff']); return c;}
