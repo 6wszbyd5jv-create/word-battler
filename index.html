@@ -186,7 +186,9 @@ function wordStats(w,f){
     burnF,poisF,healF,shieldF,hitF,slowF,chargeX,twin:Math.min(.9,twin),crit:Math.min(.9,crit),leech,dotAmp,healAmp,
     pass:0,startCharge,pieces:[...pcs],spd};
 }
-function wordColor(cells){return cells[0].col;}  // the first letter decides what a word doesfunction buildFighter(model){
+// the first letter decides what a word does
+function wordColor(cells){return cells[0].col;}
+function buildFighter(model){
   const runs=getRuns(model.grid), valid=runs.filter(r=>r.valid), cells=new Map();
   for(const run of valid) for(const [r,c] of run.cells){const k=r+','+c, L=model.grid[r][c];
     if(!cells.has(k)) cells.set(k,{ch:L.ch,col:L.col||'strike',gem:L.gem||null,r,c,mods:{},pids:[]});}
@@ -747,7 +749,7 @@ function drawShop(){
   let y=wp.y+44;
   for(const {a,b,result} of rec){txt(`${PIECE[a.id].name} + ${PIECE[b.id].name} become ${PIECE[result].name} next round`,wp.x+16,y,'bold 13px Georgia','#ffe066'); y+=20;}
   const runs=[...PF.runs].sort((a,b)=>b.valid-a.valid);
-  if(!runs.length) wrap('Drag letters from the shop onto the grid. Every word across and down must be a real Scrabble word. A word does what its first letter's color does, and more letters of that color make it stronger. Long words and crossings help too.',wp.w-32,'14px Georgia').forEach(l=>{txt(l,wp.x+16,y,'14px Georgia','#b9b1a0');y+=20;});
+  if(!runs.length) wrap('Drag letters from the shop onto the grid. Every word across and down must be a real Scrabble word. A word does what its first letter\'s color does, and more letters of that color make it stronger. Long words and crossings help too.',wp.w-32,'14px Georgia').forEach(l=>{txt(l,wp.x+16,y,'14px Georgia','#b9b1a0');y+=20;});
   for(const run of runs){ if(y>wp.y+wp.h-30){txt('...',wp.x+16,y,'14px Georgia','#888');break;}
     if(!run.valid){txt(run.text,wp.x+16,y,'bold 15px Georgia','#e5523a'); txt('not a word',wp.x+120,y,'13px Georgia','#c07060'); y+=22; continue;}
     const w=PF.words.find(x=>x.text===run.text&&x.cells[0].r===run.cells[0][0]&&x.cells[0].c===run.cells[0][1]), st=w.st;
@@ -1074,7 +1076,7 @@ function drawHowto(){
   txt('How to play',LW/2,by+40,'bold 32px Georgia','#f3ead7','center');
   const P2=[
    ['Build','Buy letters and drag them onto your grid. Every word across and down must be a real Scrabble word. Letters outside real words do nothing. Buy "Bigger grid" for more room.'],
-   ['Colors','Every letter tile has a color. A word does what its FIRST letter's color does, and each other letter of that color in the word gives +20% power. Red hits. Blue shields. Green poisons. Pink heals. Orange burns. Yellow speeds up the words it crosses. A letter of another color adds a little of its own color to the word. Paint in the shop recolors a letter.'],
+   ['Colors','Every letter tile has a color. A word does what its FIRST letter\'s color does, and each other letter of that color in the word gives +20% power. Red hits. Blue shields. Green poisons. Pink heals. Orange burns. Yellow speeds up the words it crosses. A letter of another color adds a little of its own color to the word. Paint in the shop recolors a letter.'],
    ['Power and counters','A word gets stronger from its letters\' Scrabble points, its length, matching colors and crossings. Colors counter each other in a loop: Blue Shield beats Red hits. Red hits cut Pink healing in half. Pink healing washes off Green Poison. Green Poison goes through Blue Shield.'],
    ['Health','Each side has one health bar that grows every round. Shield also halves Burn. Thorns hurt whoever hits you. After 30 seconds the Ink storm hurts both sides more and more.'],
    ['Pieces and gems','Pieces sit on letters and buff the words there. Drop a piece on the same piece to add a star. Some pairs are recipes: leave them touching and they combine next round. Gems go on single letters. A word of 7+ letters earns a free gem.'],
