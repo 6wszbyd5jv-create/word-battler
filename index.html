@@ -38,7 +38,7 @@ strike:{n:'Red',col:'#e8463a',d:'Hits',role:'Attack',cd:1.2,fx:[['dmg',.34]],act
 flame:{n:'Orange',col:'#f08218',d:'Burn',role:'Attack',cd:4,fx:[['burn',.56]],act:'Attack. Sets the enemy on fire. Burn is fast, then fades. While they burn, their healing is cut.'},
 venom:{n:'Green',col:'#38b848',d:'Poison',role:'Attack',cd:6,fx:[['poison',.24]],act:'Attack. Poison stacks up, never fades, and goes right through Shield.'},
 spark:{n:'Blue',col:'#3a7ef0',d:'Ice',role:'Attack',cd:2,fx:[['dmg',.42],['slow',1.4]],act:'Attack. An ice shot that hits and slows one enemy group.'},
-ward:{n:'Yellow',col:'#e8c020',d:'Shield',role:'Defense',cd:4.5,fx:[['shield',1.65]],act:'Defense. Gives you a Shield that soaks up hits and half of any Burn.'},
+ward:{n:'Yellow',col:'#e8c020',d:'Shield',role:'Defense',cd:2.5,fx:[['shield',.92]],act:'Defense. Gives you a Shield that soaks up hits and half of any Burn.'},
 bloom:{n:'Pink',col:'#e650b0',d:'Heal',role:'Defense',cd:5.5,fx:[['heal',2.67]],act:'Defense. Heals you and washes off Poison and Burn.'},
 };const COLOR_KEYS=Object.keys(SCHOOLS);
 const BEATS={};
@@ -313,7 +313,13 @@ function launch(mf,from,ff,cl,kind,col,ev,delay){
   const spd={bolt:1900,knife:1700,fire:1000,glob:850,ice:1300,hex:1100,mini:1200,spike:1500}[kind]||1300;
   fight.proj.push({x0:from.x,y0:from.y,x1:to.x+rnd(-5,5),y1:to.y+rnd(-5,5),t:-(delay||0),dur:Math.max(.22,d/spd),kind,col,ev,ff,mf,cl,
     arc:{bolt:30,knife:45,fire:100,glob:130,ice:55,hex:70,mini:80,spike:35}[kind]||50});
+  const p=fight.proj[fight.proj.length-1], side=ff===P?SP:SE;
+  if(ev&&ev.length&&ev.every(e=>e.type==='hit'&&e.blocked&&e.thru<1)){const B=bubbleOf(ff), q=bubbleEdge(B,p.x0,p.y0,p.x1,p.y1); p.x1=q.x; p.y1=q.y; p.blocked=true; p.cl=null; p.arc*=.5;}
+  else if(side&&side.shield>=1) p.pass=true;
 }
+function bubbleOf(f){const rx=f.gw*f.cs/2+26, ry=f.gh*f.cs/2+26; return {cx:f.ox+f.gw*f.cs/2,cy:f.oy+f.gh*f.cs/2,rx,ry};}
+const inBubble=(B,x,y)=>((x-B.cx)/B.rx)**2+((y-B.cy)/B.ry)**2<1;
+function bubbleEdge(B,x0,y0,x1,y1){let lo=0,hi=1; for(let i=0;i<18;i++){const m=(lo+hi)/2; if(inBubble(B,x0+(x1-x0)*m,y0+(y1-y0)*m)) hi=m; else lo=m;} return {x:x0+(x1-x0)*hi,y:y0+(y1-y0)*hi};}
 function zap(f,a,b,col){const p=cellXY(f,a.cells[0]),q=cellXY(f,b.cells[0]); fx({k:'bolt',x0:p.x,y0:p.y,x1:q.x,y1:q.y,col:col||'#fff27a',life:.3}); b.glow=Math.max(b.glow,.3);}
 function selfFx(s,w,e){
   const f=s.f, b=barPos(s), heal=e.type==='heal', col=heal?'#7dff9a':'#8fd0ff';
@@ -345,6 +351,8 @@ function playVolley(v){
 }
 function impact(p){
   const x=p.x1,y=p.y1, big=p.kind==='fire'||p.kind==='glob';
+  if(p.blocked){const side=p.ff===P?SP:SE; side.shFl=.35; fx({k:'ripple',b:p.ff,x,y,life:.45}); burst(x,y,'#cfeaff',8,'dot');
+    let am=0; for(const e of p.ev) am+=e.amt; pop(x,y-14,'blocked '+Math.round(am),'#bfe6ff',0); return;}
   burst(x,y,p.col,big?18:10,p.kind); fx({k:'ring',x,y,col:p.col,life:.3,r0:6,r1:big?52:34,w:3});
   if(p.cl) p.cl.hitFl=.25;
   let dy=0, dmg=0; const side=p.ff===P?SP:SE;
@@ -398,7 +406,7 @@ function applyPoison(me,foe,w,a){if(!(a>0)) return; a*=dotMul(me,w); foe.poison+
 function hit(me,foe,w,a){
   if(me.f.has('shock')&&foe.poison>=5) a*=1.5;
   if(w.school==='strike'&&w.reacts){for(const r of w.reacts){if(r.key==='strike+ward'&&me.shield>0) a*=1+.5*w.st.reactAmp; if(r.key==='spark+strike'&&foe.f.words.some(x=>x.slow>0||x.freeze>0)) a*=1+.2*w.st.reactAmp;}}
-  damage(foe,a,'hit'); note('hit',a,w,{crit:VOL&&VOL.crit}); w.rec.dmg+=a; me.out.dmg+=a;
+  const thru=damage(foe,a,'hit'); note('hit',a,w,{crit:VOL&&VOL.crit,blocked:a-thru>=1,thru}); w.rec.dmg+=a; me.out.dmg+=a;
   const lf=(w.st.leech||0)+(me.f.has('vamp')?.3:0); if(lf) heal(me,null,a*lf,true);
   if(foe.thorns>0){damage(me,foe.thorns,'thorns'); note('thorn',foe.thorns,w);}
 }
@@ -481,6 +489,7 @@ function step(dt){
   emit(SP,dt); emit(SE,dt);
   if(!skipping&&fight.t>STORM){let n=(8+(fight.t-STORM)*1.5)*dt; while(n>0){if(Math.random()<n) part({x:rnd(0,LW),y:60,vx:rnd(-20,20),vy:rnd(300,480),life:1.8,sz:rnd(2,4),col:'#1a1030',shape:'drop'}); n-=1;}}
   for(const p of fight.proj){p.t+=dt; if(p.t>0&&(p.kind==='fire'||p.kind==='glob')&&Math.random()<.7){const q=projXY(p); part({x:q.x,y:q.y,vx:rnd(-20,20),vy:rnd(-20,20),life:.35,sz:rnd(2,4),col:p.kind==='fire'?pick(['#ffd060','#ff7020']):'#8fe060',shape:'dot',g:p.kind==='glob'?200:-60});}
+    if(p.pass&&!p.crossed&&p.t>0&&!skipping){const B=bubbleOf(p.ff), q=projXY(p); if(inBubble(B,q.x,q.y)){p.crossed=true; fx({k:'ripple',b:p.ff,x:q.x,y:q.y,life:.35,soft:true});}}
     if(p.t>=p.dur&&!p.hit){p.hit=true; impact(p);}}
   fight.proj=fight.proj.filter(p=>!p.hit);
   for(const p of fight.parts){p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=p.g*dt;} fight.parts=fight.parts.filter(p=>p.t<p.life);
@@ -1012,8 +1021,7 @@ function drawSide(s,label){
   // board, with a shield bubble around it and thorns on the edge
   const gx=f.ox, gy=f.oy, gw=f.gw*f.cs, gh=f.gh*f.cs;
   gridBg(gx,gy,f.cs,f.gw,f.gh); drawWordFrames(f,gx,gy,f.cs);
-  if(s.shield>=1){const a=clamp(.25+s.shield/s.max*1.5,.25,.8)+(s.shFl>0?.2:0), pad=16+Math.sin(T*4)*2;
-    rr(gx-pad,gy-pad,gw+pad*2,gh+pad*2,22,`rgba(110,180,255,${a*.18})`,`rgba(160,210,255,${a})`,3+(s.shFl>0?3:0));}
+  if(s.shield>=1) drawBubble(f,s,T);
   if(s.thorns>=.5){const n=clamp(Math.round(s.thorns*3),6,48); ctx.fillStyle='#e04848';
     for(let i=0;i<n;i++){const u=i/n, per=2*(gw+gh)+64, d=u*per; let px,py,ang;
       const W2=gw+32,H2=gh+32, ox=gx-16, oy=gy-16;
@@ -1065,6 +1073,16 @@ function icon(k,x,y,r,col){ctx.fillStyle=col;ctx.strokeStyle=col;ctx.lineWidth=2
   else if(k==='drop'){ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);ctx.stroke();}
   else {ctx.arc(x,y,r,0,7);ctx.fill();}}
 function projXY(p,dt0=0){const f=clamp((p.t-dt0)/p.dur,0,1); return {x:p.x0+(p.x1-p.x0)*f, y:p.y0+(p.y1-p.y0)*f-Math.sin(Math.PI*f)*p.arc, f};}
+function drawBubble(f,s,T){
+  const B=bubbleOf(f), str=clamp(.3+s.shield/s.max*2,.3,1), fl=s.shFl>0?s.shFl*2:0, wob=Math.sin(T*3)*2;
+  ctx.save(); ctx.beginPath(); ctx.ellipse(B.cx,B.cy,B.rx+wob,B.ry-wob,0,0,7);
+  const gr=ctx.createRadialGradient(B.cx,B.cy,Math.min(B.rx,B.ry)*.5,B.cx,B.cy,Math.max(B.rx,B.ry));
+  gr.addColorStop(0,'rgba(120,190,255,0)'); gr.addColorStop(.8,`rgba(130,200,255,${.08+.1*str+fl*.15})`); gr.addColorStop(1,`rgba(190,230,255,${.25+.3*str+fl*.3})`);
+  ctx.fillStyle=gr; ctx.fill(); ctx.strokeStyle=`rgba(200,235,255,${.5+.5*str})`; ctx.lineWidth=2+3*str+fl*4; ctx.stroke();
+  // a shine sweeping around the bubble
+  const a0=(T*.8)%(Math.PI*2); ctx.strokeStyle=`rgba(255,255,255,${.35+.3*str})`; ctx.lineWidth=3; ctx.beginPath(); ctx.ellipse(B.cx,B.cy,B.rx+wob,B.ry-wob,0,a0,a0+.6); ctx.stroke();
+  ctx.restore();
+}
 function drawProj(p){
   if(p.t<0) return; const q=projXY(p), b=projXY(p,.06), ang=Math.atan2(q.y-b.y,q.x-b.x);
   ctx.save(); ctx.translate(q.x,q.y); ctx.rotate(ang);
@@ -1091,6 +1109,9 @@ function drawFx(){
   for(const f of fight.fx){const u=f.t/f.life, a=1-u;
     if(f.k==='txt'){ctx.globalAlpha=Math.min(1,a*1.6); const sz=f.big===2?32:f.big===1?24:16, y=f.y-f.t*40;
       ctx.font='bold '+sz+'px Georgia'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.lineWidth=4; ctx.strokeStyle='#120e16'; ctx.strokeText(String(f.txt),f.x,y); ctx.fillStyle=f.col; ctx.fillText(String(f.txt),f.x,y); ctx.globalAlpha=1;}
+    else if(f.k==='ripple'){const B=bubbleOf(f.b), ang=Math.atan2((f.y-B.cy)/B.ry,(f.x-B.cx)/B.rx), sp=(f.soft?.25:.5)+u*.6;
+      ctx.globalAlpha=a; ctx.strokeStyle=f.soft?'#c8ffb0':'#ffffff'; ctx.lineWidth=f.soft?3:6; ctx.beginPath(); ctx.ellipse(B.cx,B.cy,B.rx+u*6,B.ry+u*6,0,ang-sp,ang+sp); ctx.stroke();
+      if(!f.soft){ctx.strokeStyle='#bfe6ff'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(f.x,f.y,6+u*26,0,7); ctx.stroke();} ctx.globalAlpha=1;}
     else if(f.k==='ring'){ctx.globalAlpha=a; ctx.strokeStyle=f.col; ctx.lineWidth=f.w||3; ctx.beginPath(); ctx.arc(f.x,f.y,f.r0+(f.r1-f.r0)*u,0,7); ctx.stroke(); ctx.globalAlpha=1;}
     else if(f.k==='bolt'){ctx.globalAlpha=a; ctx.strokeStyle=f.col; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(f.x0,f.y0);
       for(let i=1;i<6;i++){const q=i/6; ctx.lineTo(f.x0+(f.x1-f.x0)*q+rnd(-7,7),f.y0+(f.y1-f.y0)*q+rnd(-7,7));} ctx.lineTo(f.x1,f.y1); ctx.stroke();
