@@ -20,7 +20,7 @@ canvas{display:block}
 const LW=1400, LH=820, MAXR=8, MAXC=11, MAXT=60, STORM=30;
 const WIN_TROPHIES=10, START_LIVES=5, INCOME=10, GOLD_CAP=40, BENCH=8, START_W=7, START_H=5;
 const LV=[0,1,1.8,2.6], VOWELS='AEIOU';
-const hpFor=r=>Math.round((.6+.4*Math.min(1,(r-1)/4))*3.3*(90+25*(r-1)+4.5*(r-1)*(r-1)));
+const hpFor=r=>Math.round((.42+.58*Math.min(1,(r-1)/4))*3.3*(90+25*(r-1)+4.5*(r-1)*(r-1)));
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
