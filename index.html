@@ -481,7 +481,7 @@ function whyText(win){
   const side=win>=0?SP:SE, words=[...side.f.words].sort((a,b)=>dealt(b)-dealt(a)), top=words[0];
   const who=win>=0?'Your best word':'Their best word';
   if(!top||dealt(top)<1){const m=win>=0?SE:SP; return m.inc.storm>0?'The Ink storm decided it.':'Nobody did much damage.';}
-  const r=top.rec, how=[['hits',r.dmg],['Burn',r.burnD],['Poison',r.poisD]].filter(x=>x[1]>=1).sort((a,b)=>b[1]-a[1]).map(x=>Math.round(x[1])+' '+x[0]).join(', ');
+  const r=top.rec, how=[['hits',r.dmg],['Burn',r.burnD],['Poison',r.poisD]].filter(x=>x[1]>=1).sort((a,b)=>b[1]-a[1]).map(x=>Math.round(x[1])+' from '+x[0]).join(', ');
   const tips={hit:'Shield words (D M W) block hits.',burnD:'Shield halves Burn, and healing words (L C Y J) clean it off.',poisD:'Shield does not stop Poison. Healing words (L C Y J) clean it off.'};
   const main=r.dmg>=r.burnD&&r.dmg>=r.poisD?'hit':r.burnD>=r.poisD?'burnD':'poisD';
   return `${who}: ${top.text} (${LETTERS[top.text[0]].n}) did ${Math.round(dealt(top))} damage (${how}).`+(win<0?' '+tips[main]:'');
