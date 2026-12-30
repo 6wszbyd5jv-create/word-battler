@@ -20,7 +20,7 @@ canvas{display:block}
 const LW=1400, LH=820, MAXR=8, MAXC=11, MAXT=60, STORM=30;
 const WIN_TROPHIES=10, START_LIVES=5, INCOME=10, GOLD_CAP=40, BENCH=8, START_W=7, START_H=5;
 const LV=[0,1,1.8,2.6], VOWELS='AEIOU';
-const hpFor=r=>Math.round(90+25*(r-1)+4.5*(r-1)*(r-1));
+const hpFor=r=>Math.round(2.4*(90+25*(r-1)+4.5*(r-1)*(r-1)));
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -32,12 +32,12 @@ const isWord=s=>HAS_WORDS&&WORDS.has(s.toLowerCase());
 // Colors. Internal keys stay from v2 (strike=Red, ward=Blue, venom=Green, bloom=Pink, flame=Orange, spark=Yellow).
 // A word's color is the color most of its tiles have. The loop: Blue beats Red beats Pink beats Green beats Blue.
 const SCHOOLS={
-strike:{n:'Red',col:'#e8463a',d:'Hits',cd:2.5,fx:[['dmg',.8]],splash:'hitF',sk:.8,act:'Attack. Hits the enemy. Each hit also cuts their healing in half for 3 seconds.'},
-ward:{n:'Blue',col:'#3a7ef0',d:'Shield',cd:3,fx:[['shield',.9],['dmg',.25]],splash:'shieldF',sk:1,act:'Defense. Gives you a Shield that soaks up hits, plus a small hit. Shield also blocks half of any Burn.'},
+strike:{n:'Red',col:'#e8463a',d:'Hits',cd:2.5,fx:[['dmg',.7]],splash:'hitF',sk:.8,act:'Attack. Hits the enemy. Each hit also cuts their healing by two thirds for 3 seconds.'},
+ward:{n:'Blue',col:'#3a7ef0',d:'Shield',cd:3,fx:[['shield',.62],['dmg',.55]],splash:'shieldF',sk:1,act:'Defense. Gives you a Shield that soaks up hits, plus a small hit. Shield also blocks half of any Burn.'},
 venom:{n:'Green',col:'#38b848',d:'Poison',cd:3.5,fx:[['poison',.12]],splash:'poisF',sk:.12,act:'Attack. Poisons the enemy. Poison hurts every second, goes right through Shield, and never wears off.'},
-bloom:{n:'Pink',col:'#e650b0',d:'Heal',cd:3.5,fx:[['heal',.85],['dmg',.2]],splash:'healF',sk:.9,act:'Defense. Heals you, plus a small hit. It also clears away some of the Poison and Burn on you.'},
-flame:{n:'Orange',col:'#f08218',d:'Burn',cd:3,fx:[['burn',.3]],splash:'burnF',sk:.3,act:'Attack. Sets the enemy on fire. Burn hurts a few times, then fades.'},
-spark:{n:'Yellow',col:'#e8c020',d:'Helper',cd:3.5,fx:[['dmg',.25],['chargeLinks',1]],splash:'spd',sk:.05,act:'Helper. A small hit. Words that cross it get their next shot 1 second sooner.'},
+bloom:{n:'Pink',col:'#e650b0',d:'Heal',cd:3.5,fx:[['heal',.8],['dmg',.48]],splash:'healF',sk:.9,act:'Defense. Heals you, plus a small hit. It also clears away some of the Poison and Burn on you.'},
+flame:{n:'Orange',col:'#f08218',d:'Burn',cd:3,fx:[['burn',.45]],splash:'burnF',sk:.45,act:'Attack. Sets the enemy on fire. Burn hurts a few times, then fades.'},
+spark:{n:'Yellow',col:'#e8c020',d:'Helper',cd:3,fx:[['dmg',.45],['chargeLinks',1.8]],splash:'spd',sk:.05,act:'Helper. A small hit. Words that cross it get their next shot 1.8 seconds sooner.'},
 };
 const COLOR_KEYS=Object.keys(SCHOOLS);
 const BEATS={ward:'strike',strike:'bloom',bloom:'venom',venom:'ward'};
@@ -356,12 +356,12 @@ function damage(s,amt,cat,src,pierce){
 function credit(map,d,key){let sum=0; for(const v of map.values()) sum+=v; if(sum>0) for(const [w,v] of map) w.rec[key]+=d*v/sum;}
 function burnTick(s){
   let d=s.burn*.3; s.inc.burn+=d;
-  if(s.shield>0){const ab=Math.min(s.shield,d/2); s.shield-=ab; d-=ab*2;}
+  if(s.shield>0){const ab=Math.min(s.shield,d/2); s.shield-=ab; d-=ab;}
   s.hp-=d; credit(s.burnBy,d,'burnD'); if(d>=1) tickText(s,'-'+Math.round(d),'#ffa040'); if(!s.noDecay){s.burn*=.9; if(s.burn<.3) s.burn=0;}
 }
 function heal(s,w,a,silent){
-  if(!(a>0)) return; a*=(s.f.writer==='monk'?1.25:1)*(1+(w?w.st.healAmp:0))*(s.wound>0?.5:1);
-  if(w&&w.school==='bloom'&&w.st.fx===SCHOOLS.bloom.fx){s.poison*=.7; s.burn*=.7;}
+  if(!(a>0)) return; a*=(s.f.writer==='monk'?1.25:1)*(1+(w?w.st.healAmp:0))*(s.wound>0?.35:1)*(fight&&fight.t>STORM?.5:1);
+  if(w&&w.school==='bloom'&&w.st.fx===SCHOOLS.bloom.fx){s.poison=Math.max(0,s.poison-a*.12); s.burn=Math.max(0,s.burn-a*.18);}
   const h=Math.min(s.max-s.hp,a); s.hp+=h; s.burn=Math.max(0,s.burn-a*.1); s.poison=Math.max(0,s.poison-a*.1);
   if(s.f.has('overflow')&&a>h) s.shield+=a-h;
   if(w){w.rec.heal+=h;} s.out.heal+=h; if(h>=1) note('heal',h,w);
@@ -592,6 +592,57 @@ function selfTest(){
   out.push('time '+Math.round(performance.now()-t0)+'ms'); P=E=fight=null; return out.join('\n');
 }
 
+// ---------- color balance lab: index.html?balance&n=30 ----------
+// Same board shapes, every tile painted one color, no pieces/gems/rules. Both sides use both shapes.
+function runFight(a,b,round){P=buildFighter(a); E=buildFighter(b); startFight(round); skipping=true; let n=0; while(!fight.done&&n<9000){step(1/30);n++;} skipping=false; return fight.win;}
+function paintModel(m,col){const g=m.grid.map(row=>row.map(x=>x?{t:'L',ch:x.ch,col}:null)); return {grid:g,pieces:[],gw:m.gw,gh:m.gh,rules:[]};}
+function balanceReport(N){
+  const t0=performance.now(), K=COLOR_KEYS, out=[], score={}; for(const a of K){score[a]={}; for(const b of K) score[a][b]=0;}
+  let fights=0, len=0, storm=0;
+  for(const round of [3,6,9]) for(let i=0;i<N;i++){
+    const A=genOpponent(round,9001+i*31+round), B=genOpponent(round,7001+i*17+round);
+    for(const x of K) for(const y of K){ if(K.indexOf(y)<K.indexOf(x)) continue;
+      for(const [ma,mb] of [[A,B],[B,A]]){const w=runFight(paintModel(ma,x),paintModel(mb,y),round); fights++; len+=fight.endT; if(fight.endT>STORM) storm++;
+        const v=w>0?1:w<0?0:.5; score[x][y]+=v; if(x!==y) score[y][x]+=1-v; else score[x][y]+=0;}}}
+  const games=N*3*2, pc=v=>String(Math.round(v*100)).padStart(4);
+  out.push('win % of ROW color vs COLUMN color ('+games+' fights per pair)');
+  out.push('        '+K.map(k=>SCHOOLS[k].n.padStart(7)).join(''));
+  for(const a of K){const row=K.map(b=>a===b?'   -  ':pc(score[a][b]/games)+'  '); const avg=K.filter(b=>b!==a).reduce((s,b)=>s+score[a][b]/games,0)/(K.length-1);
+    out.push(SCHOOLS[a].n.padEnd(8)+row.join(' ')+'   avg '+pc(avg));}
+  out.push('loop: '+Object.entries(BEATS).map(([a,b])=>SCHOOLS[a].n+'>'+SCHOOLS[b].n+' '+pc(score[a][b]/games).trim()+'%').join('  '));
+  // how much more power the COLUMN color needs to tie the ROW color (1.0 = even, 1.5 = row is a strong counter)
+  const winAt=(x,y,k)=>{let s=0,n=0; for(const round of [3,6,9]) for(let i=0;i<Math.min(N,10);i++){
+      const A=genOpponent(round,9001+i*31+round), B=genOpponent(round,7001+i*17+round);
+      for(const [ma,mb] of [[A,B],[B,A]]){P=buildFighter(paintModel(ma,x)); E=buildFighter(paintModel(mb,y));
+        for(const w of E.words){const st=w.st; st.m*=k; for(const f2 of ['hitF','shieldF','poisF','healF','burnF']) st[f2]*=k;}
+        startFight(round); skipping=true; let t=0; while(!fight.done&&t<9000){step(1/30);t++;} skipping=false; s+=fight.win>0?1:fight.win<0?0:.5; n++;}}
+    return s/n;};
+  const need=(x,y)=>{let lo=.25,hi=4; for(let it=0;it<7;it++){const mid=Math.sqrt(lo*hi); if(winAt(x,y,mid)>.5) lo=mid; else hi=mid;} return Math.sqrt(lo*hi);};
+  const K2=K.filter(k=>k!=='spark');
+  out.push('power the COLUMN color needs to tie the ROW color (1.0 even, above 1 = row is stronger)');
+  out.push('        '+K2.map(k=>SCHOOLS[k].n.padStart(7)).join(''));
+  for(const a of K2) out.push(SCHOOLS[a].n.padEnd(8)+K2.map(b=>a===b?'     - ':need(a,b).toFixed(2).padStart(7)).join(''));
+  // Yellow helper: paint the most-crossed word yellow on an all-Red board, fight the all-Red version of the other board
+  {let s=0,n=0; for(const round of [3,6,9]) for(let i=0;i<N;i++){const A=genOpponent(round,9001+i*31+round), B=genOpponent(round,7001+i*17+round);
+      for(const [ma,mb] of [[A,B],[B,A]]){const pa=paintModel(ma,'strike'), fa=buildFighter(pa); if(!fa.words.length) continue;
+        const hub=[...fa.words].sort((x,y)=>y.links.length-x.links.length)[0]; for(const c of hub.cells) pa.grid[c.r][c.c].col='spark';
+        const w=runFight(pa,paintModel(mb,'strike'),round); s+=w>0?1:w<0?0:.5; n++;}}
+   out.push('Red board with its most-crossed word turned Yellow, vs a plain Red board: wins '+Math.round(s/n*100)+'%');}
+  // Does matching pay? Same letters: one side keeps the AI's planned colors, the other gets random colors per tile
+  {let s=0,n=0; for(const round of [3,6,9]) for(let i=0;i<N;i++){const A=genOpponent(round,9001+i*31+round);
+      const rnd2=mulberry(i*7+round); const R2={grid:A.grid.map(row=>row.map(x=>x?{t:'L',ch:x.ch,col:COLOR_KEYS[Math.floor(rnd2()*6)]}:null)),pieces:[],gw:A.gw,gh:A.gh,rules:[]};
+      const M={grid:A.grid,pieces:[],gw:A.gw,gh:A.gh,rules:[]};
+      for(const [x,y,sw] of [[M,R2,1],[R2,M,0]]){const w=runFight(x,y,round); const v=w>0?1:w<0?0:.5; s+=sw?v:1-v; n++;}}
+   out.push('Planned colors vs random colors (same letters): planned wins '+Math.round(s/n*100)+'%');}
+  // per color: what it does per second against a plain red board, round 6
+  out.push('per second vs Red, round 6:   hits   burn  poison  heal  shield   (fight s)');
+  for(const x of K){let hit=0,bu=0,po=0,he=0,sh=0,tt=0; for(let i=0;i<N;i++){const A=genOpponent(6,9001+i*31+6), B=genOpponent(6,7001+i*17+6);
+      runFight(paintModel(A,x),paintModel(B,'strike'),6); const r=k=>P.words.reduce((s,w)=>s+w.rec[k],0); hit+=r('dmg'); bu+=r('burnD'); po+=r('poisD'); he+=r('heal'); sh+=r('shield'); tt+=fight.endT;}
+    const f=v=>(v/tt).toFixed(1).padStart(6); out.push(SCHOOLS[x].n.padEnd(28)+f(hit)+' '+f(bu)+' '+f(po)+' '+f(he)+' '+f(sh)+'   '+(tt/N).toFixed(1));}
+  out.push(`fights ${fights}  avg length ${(len/fights).toFixed(1)}s  reached storm ${pc(storm/fights).trim()}%  time ${Math.round(performance.now()-t0)}ms`);
+  P=E=fight=null; return out.join('\n');
+}
+
 // ---------- drawing ----------
 let dirty=true, PF=null;
 let cv,ctx,W=0,H=0,SC=1,OX=0,OY=0,buttons=[],mx=0,my=0,drag=null;
@@ -796,7 +847,7 @@ function hovered(){
 function drawDetail(dp){
   const h=hovered(); let L=[];
   if(!h){drawWheel(dp.x+dp.w/2,dp.y+140,78,true);
-    let y=dp.y+322; for(const s of ['A word takes the color most of its letters have. More matching letters = stronger.',
+    let y=dp.y+336; for(const s of ['A word takes the color most of its letters have. More matching letters = stronger.',
       'Long words and crossings are strong in any color. Point at anything to learn more.'])
       for(const l of wrap(s,dp.w-32,'14px Georgia')){txt(l,dp.x+16,y,'14px Georgia','#c9c1ae'); y+=20;}
     return;}
@@ -828,7 +879,7 @@ function drawSide(s,label){
   txt(`${Math.max(0,Math.ceil(s.hp))} / ${s.max}`,bx+bw/2,by+bh/2+1,'bold 15px Georgia','#10141a','center');
   // status badges with little pictures
   let x=bx; const st=[['flame','Burn',s.burn,'#ff9a30'],['bubble','Poison',s.poison,'#8fe060'],['hex','Shield',s.shield,'#8fd0ff'],['plus','Regen',s.regen,'#ff9ad0'],['spike','Thorns',s.thorns,'#ff6a6a'],['plus','Wounded',s.wound>0?1:0,'#ff4040']];
-  for(const [ic,n,v,c] of st) if(v>=.5){const t2=n==='Wounded'?'Wounded: half healing':`${n} ${Math.round(v)}`; ctx.font='bold 14px Georgia'; const w=ctx.measureText(t2).width+34;
+  for(const [ic,n,v,c] of st) if(v>=.5){const t2=n==='Wounded'?'Wounded: healing cut':`${n} ${Math.round(v)}`; ctx.font='bold 14px Georgia'; const w=ctx.measureText(t2).width+34;
     rr(x,by+bh+6,w,24,7,'#1f1d26',c,1.5); icon(ic,x+13,by+bh+18,7,c); txt(t2,x+24,by+bh+18,'bold 14px Georgia',c,'left'); x+=w+6;}
   // board, with a shield bubble around it and thorns on the edge
   const gx=f.ox, gy=f.oy, gw=f.gw*f.cs, gh=f.gh*f.cs;
@@ -873,7 +924,8 @@ function drawWheel(cx,cy,R,big){
     ctx.fillStyle=sc.col; ctx.strokeStyle='#120c10'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(x,y,nr,0,7); ctx.fill(); ctx.stroke();
     txt(sc.n,x,y-(big?5:0),'bold '+(big?14:11)+'px Georgia','#120c10','center'); if(big) txt(sc.d,x,y+10,'11px Georgia','#120c10','center');});
   if(big){txt('Arrows point at what each color beats.',cx,cy+R+nr+16,'12px Georgia','#a9a196','center');
-    txt('Orange: Burn    Yellow: Helper',cx,cy+R+nr+34,'bold 13px Georgia','#e8dfcc','center');}
+    txt('Orange: Burn    Yellow: Helper',cx,cy+R+nr+34,'bold 13px Georgia','#e8dfcc','center');
+    txt('Blue also beats Pink a little.',cx,cy+R+nr+52,'12px Georgia','#a9a196','center');}
 }
 function colorCounts(f,cx,y,who){const n={}; for(const w of f.words) n[w.school]=(n[w.school]||0)+1;
   const parts=COLOR_KEYS.filter(k=>n[k]).map(k=>[n[k]+' '+SCHOOLS[k].n,SCHOOLS[k].col]); ctx.font='bold 13px Georgia';
@@ -1202,6 +1254,7 @@ if(typeof document!=='undefined'){
     }catch(e){log.push('FUZZ ERROR at step '+n+': '+e.stack);}
     clearSave(); S=null; screen='menu';
     document.getElementById('out').textContent=log.join('\n');}
+  if(q.has('balance')) document.getElementById('out').textContent=balanceReport(+q.get('n')||30);
   const dm=q.get('demo');
   if(dm){ newRun('alchemist','FOX'); muted=true;
     const g=S.model.grid; for(const row of g) row.fill(null);
